@@ -181,7 +181,11 @@ function register<K extends keyof Contributions>(
 }
 
 export const registerWorkbenchBanner = (c: WorkbenchBannerContribution) => register("workbenchBanners", c.id, c);
-export const registerToolWindow = (c: ToolWindowContribution) => register("toolWindows", c.id, c);
+const gitWorkbenchWindows = new Set(["project", "commit", "git", "find"]);
+export const registerToolWindow = (c: ToolWindowContribution) =>
+  import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1" && !gitWorkbenchWindows.has(c.id)
+    ? () => {}
+    : register("toolWindows", c.id, c);
 export const registerStatusItem = (c: StatusItemContribution) => register("statusItems", c.id, c);
 export const registerOverlay = (c: OverlayContribution) => register("overlays", c.id, c);
 

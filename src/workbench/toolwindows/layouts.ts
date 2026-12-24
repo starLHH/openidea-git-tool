@@ -4,11 +4,13 @@
  * shared by every project and kept in localStorage.
  */
 import { create } from "zustand";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import {
   applyToolWindowLayout,
   defaultLayoutSnapshot,
   loadToolWindowLayout,
   sanitizeLayoutSnapshot,
+  showToolWindow,
   toolWindowLayoutSnapshot,
   type ToolWindowLayoutSnapshot,
 } from "./store";
@@ -44,6 +46,7 @@ export const useToolWindowLayouts = create<LayoutsState>(read);
 export function loadProjectToolWindowLayout(scope: string) {
   const { layouts, active } = useToolWindowLayouts.getState();
   loadToolWindowLayout(scope, layouts.find((entry) => entry.name === active)?.layout);
+  if (gitWorkbench) showToolWindow("commit");
 }
 
 export function installToolWindowLayoutsSync(): () => void {

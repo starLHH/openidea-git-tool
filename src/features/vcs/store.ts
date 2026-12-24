@@ -10,6 +10,8 @@
  */
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { create } from "zustand";
+import { gitWorkbench } from "@/platform/gitWorkbench";
+import { onEditorEvent } from "@/editor/api";
 import type { Branch, BranchInfo, FileStatus, Stash, TrackedTip, UnfetchedBranch, VcsKind } from "@/bindings";
 import { call, commands, isTauri, onIdeEvent } from "@/platform/ipc";
 import { setContext } from "@/platform/context";
@@ -334,7 +336,7 @@ export function onConflictsCleared(fn: (files: FileStatus[]) => void) {
  * delay on each one would hold every queued refresh until the writes stop. Like the backend
  * watcher's MAX_DELAY, a queued refresh waits at most this long after the first request.
  */
-const MAX_REFRESH_WAIT = 1000;
+const MAX_REFRESH_WAIT = gitWorkbench ? 180 : 1000;
 let refreshDue = 0;
 
 function armTimer(delay: number) {
@@ -1190,7 +1192,7 @@ export function installVcsStore(): () => void {
     if (s.project !== prev.project) onProject();
   });
   const offVcs = onIdeEvent("vcsChanged", (e) => {
-    if (useVcs.getState().available) scheduleRepoRefresh(e.root, 200);
+    if (useVcs.getState().available) scheduleRepoRefresh(e.root, gitWorkbench ? 35 : 200);
     else void discoverRoots();
   });
   // `.git/**` internals show up through other watchers too; refreshing status
@@ -1198,12 +1200,17 @@ export function installVcsStore(): () => void {
   const offFs = onIdeEvent("fsChanged", (e) => {
     // Ignore-rule changes re-filter every path: only a full status answers for them.
     if (e.ignoreRules?.length) {
-      scheduleRefresh(250, false);
+      scheduleRefresh(gitWorkbench ? 35 : 250, false);
       return;
     }
     const changed = [...e.created, ...e.modified, ...e.removed].filter((p) => !/(^|[/\\])\.git([/\\]|$)/.test(p));
-    if (changed.length) schedulePathsRefresh(changed, 250);
+    if (changed.length) schedulePathsRefresh(changed, gitWorkbench ? 35 : 250);
   });
+  const offSave = gitWorkbench
+    ? onEditorEvent((event) => {
+        if (event.type === "docSaved") schedulePathsRefresh([event.path], 0);
+      })
+    : () => {};
   const offSettings = onWorkflowSettingsChange(
     (s) => s.vcs.showDirtyDirectories,
     (show) => {
@@ -1216,6 +1223,7 @@ export function installVcsStore(): () => void {
   };
   if (typeof window !== "undefined") window.addEventListener("focus", onWindowFocus);
   return () => {
+    offSave();
     offFetchContext();
     offSettings();
     if (typeof window !== "undefined") window.removeEventListener("focus", onWindowFocus);

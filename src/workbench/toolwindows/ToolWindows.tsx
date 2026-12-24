@@ -19,6 +19,7 @@ import { toolWindowApplies, useToolWindowAvailability } from "./availability";
 import { call, commands } from "@/platform/ipc";
 import { shortcutLabel } from "@/platform/keymap";
 import { useProject } from "@/platform/project";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import {
   beginDrag,
   Button,
@@ -638,8 +639,8 @@ export function ToolWindowStripe({
       {renderGroup(side, primary)}
       {showSeparator && <div className={styles.stripeSeparator} data-stripe-separator="" role="separator" />}
       {(split.length > 0 || dragging) && renderGroup(`${side}-split`, split)}
-      {side === moreSide && <StripeMore side={side} windows={moreWindows} />}
-      {side === "left" && <ProjectWindowRail showNames={showNames} />}
+      {side === moreSide && !gitWorkbench && <StripeMore side={side} windows={moreWindows} />}
+      {side === "left" && !gitWorkbench && <ProjectWindowRail showNames={showNames} />}
       <div className={styles.stripeSpacer} data-stripe-spacer="" />
       {renderGroup(lowerSlot(side), lower)}
     </nav>
@@ -1460,7 +1461,7 @@ export function ToolWindowLayout({ editor }: { editor: ReactNode }) {
   const dragging = useStripeDrag((s) => !!s.id);
   const showStripe = (side: StripeSide) =>
     bars &&
-    (stripes.moreSide === side ||
+    ((!gitWorkbench && stripes.moreSide === side) ||
       dragging ||
       windows.some((w) => {
         const slot = slotOf(w);

@@ -311,6 +311,9 @@ export function rememberMessage(message: string, root = useVcs.getState().root) 
   }
 }
 
+const draftRoot = (state = useVcs.getState()) =>
+  import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1" ? (state.repo ?? state.roots[0] ?? state.root) : state.root;
+
 const draftKey = (root: string, list: string) =>
   list === DEFAULT_LIST_ID
     ? `openidea.vcs.commitDraft:${root}`
@@ -411,7 +414,7 @@ export function flushDraft() {
 }
 
 function scheduleDraft() {
-  const root = useVcs.getState().root;
+  const root = draftRoot();
   const list = useCommit.getState().messageChangelist;
   const text = draftText();
   if (!root || text === null) return;
@@ -426,8 +429,9 @@ function changelistMessage() {
   const list = useCommit.getState().messageChangelist;
   const changelists = useChangelists.getState();
   if (!root || changelists.root !== root || stagingAreaOn()) return null;
-  if (pendingDraft?.root === root && pendingDraft.list === list) return null;
-  if (readDraft(root, list) !== null) return null;
+  const owner = draftRoot() ?? root;
+  if (pendingDraft?.root === owner && pendingDraft.list === list) return null;
+  if (readDraft(owner, list) !== null) return null;
   const entry = changelists.state.lists.find((item) => item.id === list);
   if (entry?.comment?.trim()) return entry.comment;
   return list === DEFAULT_LIST_ID ? null : (entry?.name ?? null);
@@ -611,12 +615,12 @@ export function messageAfterCommit(committed: string, clear: boolean): string {
 
 export function captureCommitDraft() {
   const { message, messageChangelist: list, excludedHunks, excludedHunkLines } = useCommit.getState();
-  return { root: useVcs.getState().root, list, message, excludedHunks, excludedHunkLines, text: draftText() };
+  return { root: draftRoot(), list, message, excludedHunks, excludedHunkLines, text: draftText() };
 }
 
 /** Takes the message from Undo Commit into the list receiving its restored changes. */
 export function setChangelistDraft(list: string, message: string) {
-  const root = useVcs.getState().root;
+  const root = draftRoot();
   if (!root) return;
   flushDraft();
   writeDraft(root, list, message);
@@ -745,7 +749,7 @@ export function installCommitMessages(): () => void {
       ...savedCommitAuthor(root, list),
       fixupTarget: null,
       messageChangelist: list,
-      message: savedDraft(root, list),
+      message: savedDraft(draftRoot() ?? root, list),
     });
     applyCommitMessages();
   };
@@ -780,7 +784,10 @@ export function installCommitMessages(): () => void {
     displayCommitDraft({
       ...savedCommitAuthor(initialRoot, list),
       messageChangelist: list,
-      message: current.messageChangelist === list && current.message ? current.message : savedDraft(initialRoot, list),
+      message:
+        current.messageChangelist === list && current.message
+          ? current.message
+          : savedDraft(draftRoot() ?? initialRoot, list),
       ...(loaded && {
         checks: loaded.checks,
         excludedHunks: loaded.excludedHunks,
@@ -830,7 +837,7 @@ export function installCommitMessages(): () => void {
         ...resetAmendDraft(),
         ...savedCommitAuthor(s.root, list),
         messageChangelist: list,
-        message: s.root ? savedDraft(s.root, list) : "",
+        message: s.root ? savedDraft(draftRoot(s) ?? s.root, list) : "",
         fixupTarget: null,
         checks: inclusion.checks,
         excludedStagedRepos: inclusion.excludedStagedRepos,
@@ -846,7 +853,22 @@ export function installCommitMessages(): () => void {
       watchMessages(s);
       return;
     }
-    if (repoFor(s) !== repoFor(prev)) watchMessages(s);
+    if (repoFor(s) !== repoFor(prev)) {
+      if (import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1") {
+        flushDraft();
+        keptMessage = null;
+        appliedMessage = null;
+        const list = includedChangelist();
+        const owner = draftRoot(s);
+        displayCommitDraft({
+          ...resetAmendDraft(),
+          fixupTarget: null,
+          messageChangelist: list,
+          message: owner ? savedDraft(owner, list) : "",
+        });
+      }
+      watchMessages(s);
+    }
     // Amend is Git's: a root of another system selected turns it off, so a hidden checkbox
     // cannot enable a commit with nothing chosen.
     if ((s.repo !== prev.repo || s.kinds !== prev.kinds) && useCommit.getState().amend && vcsKindOf() !== "git") {

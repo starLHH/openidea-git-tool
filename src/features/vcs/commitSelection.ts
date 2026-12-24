@@ -8,6 +8,7 @@ import type { CommitOptions, CommitSelection, FileStatus, PartialCommitFile, Par
 import { EditorView } from "@codemirror/view";
 import { useMemo } from "react";
 import { registerEditorContribution } from "@/editor/api";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { call, commands, onIdeEvent } from "@/platform/ipc";
 import { tx } from "@/platform/i18n";
 import { onWorkflowSettingsChange, useWorkflowSettings, workflowSettings } from "@/platform/workflowSettings";
@@ -192,11 +193,12 @@ export function commitTargetsGit(): boolean {
 
 /** The included changes and their target repositories from a single status snapshot. */
 export function currentPlan(): PlannedCommit {
-  const { status, root, roots, unavailableRoots } = useVcs.getState();
+  const { status, root, roots, repo, unavailableRoots } = useVcs.getState();
   const { amend, checks: overrides, groupByRepo, excludedStagedRepos, dialogList } = useCommit.getState();
   const staging = stagingAreaOn();
-  const scope = stagedRepositoryScope(status, roots, staging && groupByRepo);
-  const files = statusForCommit(status, roots, scope, excludedStagedRepos);
+  const scope = gitWorkbench ? null : stagedRepositoryScope(status, roots, staging && groupByRepo);
+  const selected = gitWorkbench ? (repo ?? roots[0]) : undefined;
+  const files = workbenchCommitFiles(statusForCommit(status, roots, scope, excludedStagedRepos), roots, selected);
   const lists = useChangelists.getState().state;
   const checks = dialogList
     ? dialogListChecks(files, root ?? "", lists, overrides, dialogList)
@@ -219,6 +221,16 @@ export function currentPlan(): PlannedCommit {
     stagedRepositorySelection: scope !== null,
     concludesMerge,
   };
+}
+
+export function workbenchCommitFiles(
+  files: readonly FileStatus[],
+  roots: readonly string[],
+  selected: string | null | undefined,
+) {
+  return gitWorkbench && roots.length > 1 && selected
+    ? files.filter((file) => rootOf(file.path, roots) === selected)
+    : files;
 }
 
 /**

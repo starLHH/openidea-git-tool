@@ -23,6 +23,10 @@ pub mod github_auth;
 mod go_fix;
 mod java_runtime;
 mod kotlin_bridge;
+
+pub const fn git_workbench() -> bool {
+    matches!(option_env!("OPENIDEA_GIT_WORKBENCH"), Some(_))
+}
 pub mod mcp;
 pub mod menu;
 mod metals;

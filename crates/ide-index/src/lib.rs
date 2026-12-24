@@ -117,6 +117,7 @@ pub struct ProjectIndex {
     shared: Arc<Shared>,
     worker: Mutex<Option<JoinHandle<()>>>,
     root: PathBuf,
+    enabled: bool,
 }
 
 /// Files that differ between the disk and the index ([`ProjectIndex::disk_changes`]).
@@ -201,6 +202,15 @@ impl ProjectIndex {
         Self::start(shared, root, false)
     }
 
+    /// Keeps recent-file state without starting a scanner or writing an index to disk.
+    pub fn disabled(root: &Path, languages: Arc<LanguageRegistry>, syntax: Arc<Syntax>, sink: SharedSink) -> Arc<Self> {
+        let root = ide_core::canonicalize(root).unwrap_or_else(|_| root.to_owned());
+        let filter = filter::PathFilter::new(&root, &Vec::new().into(), &[]);
+        let shared = Arc::new(Shared::new(filter, languages, syntax, sink, None));
+        shared.indexing.store(false, Ordering::SeqCst);
+        Arc::new(Self { shared, worker: Mutex::new(None), root, enabled: false })
+    }
+
     fn start(shared: Arc<Shared>, root: PathBuf, scan: bool) -> IdeResult<Arc<Self>> {
         let worker = {
             let shared = shared.clone();
@@ -210,7 +220,7 @@ impl ProjectIndex {
                 .spawn(move || shared.run(scan))
                 .map_err(|e| ide_core::IdeError::internal(format!("cannot start indexer: {e}")))?
         };
-        Ok(Arc::new(Self { shared, worker: Mutex::new(Some(worker)), root }))
+        Ok(Arc::new(Self { shared, worker: Mutex::new(Some(worker)), root, enabled: true }))
     }
 
     /// Changes what is indexed besides the root (content roots) and the exclude
@@ -229,8 +239,10 @@ impl ProjectIndex {
         // Compared with the filter this one actually replaces: another scope change may have
         // landed since `current` was read, and the jobs must answer for this step.
         let previous = self.shared.replace_filter(next.clone());
-        for job in scope_jobs(&previous, &next) {
-            self.shared.enqueue(job);
+        if self.enabled {
+            for job in scope_jobs(&previous, &next) {
+                self.shared.enqueue(job);
+            }
         }
         true
     }
@@ -238,7 +250,9 @@ impl ProjectIndex {
     /// File types changed (the registry the index shares was updated): re-parses
     /// the files whose language under `before` differs from the current one.
     pub fn languages_changed(&self, before: Arc<LanguageRegistry>) {
-        self.shared.enqueue(Job::Reparse(before));
+        if self.enabled {
+            self.shared.enqueue(Job::Reparse(before));
+        }
     }
 
     /// Applies only to the named pass, so a delayed resume cannot affect a later scan.
@@ -546,6 +560,9 @@ impl ProjectIndex {
     /// Incrementally re-indexes changed paths (called from the vfs watcher).
     /// Cheap: the work is queued for the indexing thread.
     pub fn update(&self, changed: &[PathBuf], removed: &[PathBuf]) {
+        if !self.enabled {
+            return;
+        }
         let changed: Vec<PathBuf> = changed.iter().filter_map(|p| self.normalize(p)).collect();
         let removed: Vec<PathBuf> = removed.iter().filter_map(|p| self.normalize(p)).collect();
         if !removed.is_empty() {
@@ -601,6 +618,9 @@ impl ProjectIndex {
 
     /// Refreshes ignore matchers and indexed entries in the affected subtrees.
     pub fn ignore_rules_changed(&self, dirs: &[PathBuf]) {
+        if !self.enabled {
+            return;
+        }
         let filter = self.shared.filter();
         let mut affected = Vec::new();
         for dir in dirs {
@@ -633,7 +653,9 @@ impl ProjectIndex {
             r.insert(0, path);
             r.truncate(MAX_RECENT);
         }
-        self.shared.enqueue(Job::SaveRecent);
+        if self.enabled {
+            self.shared.enqueue(Job::SaveRecent);
+        }
     }
 
     /// Drops a file from Recent Files (Delete in the ⌘E popup).
@@ -647,7 +669,9 @@ impl ProjectIndex {
                 return;
             }
         }
-        self.shared.enqueue(Job::SaveRecent);
+        if self.enabled {
+            self.shared.enqueue(Job::SaveRecent);
+        }
     }
 
     /// Recently opened files, most recent first; files deleted since (also while
@@ -667,7 +691,7 @@ impl ProjectIndex {
     /// Blocks until the initial scan and every queued update has been applied
     /// (tests, benchmarks, headless tools). Returns `false` on timeout.
     pub fn wait_idle(&self, timeout: Duration) -> bool {
-        self.shared.wait_idle(timeout)
+        !self.enabled || self.shared.wait_idle(timeout)
     }
 
     /// Releases spare memory and compacts the on-disk cache ("Clear caches").

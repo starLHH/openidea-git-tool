@@ -1,0 +1,52 @@
+import { spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { worktreeRoot } from "./dev-session.ts";
+
+if (process.platform !== "win32") throw new Error("The OpenIDEA Git launcher targets Windows.");
+
+const command = process.argv[2] ?? "dev";
+if (command !== "dev" && command !== "build") throw new Error("Usage: node scripts/git-workbench.ts [dev|build]");
+const tauri = join(worktreeRoot, "scripts", "tauri.ts");
+const args =
+  command === "dev"
+    ? ["dev", "--config", "src-tauri/tauri.dev.conf.json"]
+    : [
+        "build",
+        "--debug",
+        "--no-bundle",
+        "--features",
+        "git-workbench-portable",
+        "--config",
+        "src-tauri/tauri.git-workbench.conf.json",
+        "--",
+        "--config",
+        "profile.dev.package.openidea.opt-level='s'",
+      ];
+const result = spawnSync(process.execPath, [tauri, ...args, ...process.argv.slice(3)], {
+  cwd: worktreeRoot,
+  env: {
+    ...process.env,
+    OPENIDEA_GIT_WORKBENCH: "1",
+    VITE_OPENIDEA_GIT_WORKBENCH: "1",
+    CARGO_PROFILE_DEV_DEBUG: process.env.CARGO_PROFILE_DEV_DEBUG ?? "0",
+  },
+  stdio: "inherit",
+});
+if (result.error) throw result.error;
+if (result.status !== 0) process.exit(result.status ?? 1);
+if (command === "build") {
+  const output = join(worktreeRoot, "target", "git-workbench");
+  mkdirSync(output, { recursive: true });
+  const executable = join(output, "OpenIDEA-Git.exe");
+  copyFileSync(join(worktreeRoot, "target", "debug", "openidea.exe"), executable);
+  spawnSync("compact.exe", ["/c", "/exe:lzx", "/q", executable], { stdio: "inherit", windowsHide: true });
+  const properties = join(output, "openidea.properties");
+  if (!existsSync(properties)) {
+    writeFileSync(
+      properties,
+      "OPENIDEA_CONFIG_DIR=data\nOPENIDEA_DATA_DIR=data\nOPENIDEA_LOCAL_DATA_DIR=data\nOPENIDEA_LOG_DIR=data\n",
+    );
+  }
+  console.log(executable);
+}

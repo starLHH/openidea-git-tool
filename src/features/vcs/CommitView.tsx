@@ -183,13 +183,16 @@ import {
   localChangesMayBeAside,
   refreshNow,
   repoOf,
+  selectRepo,
   useAnyGit,
   usePerforce,
   useVcs,
   vcsKindOf,
 } from "./store";
 import { svnIgnoreSubmenuItems } from "./svnWcOps";
-import { useCommitTargetsGit } from "./commitSelection";
+import { useCommitTargetsGit, workbenchCommitFiles } from "./commitSelection";
+import { gitWorkbench } from "@/platform/gitWorkbench";
+import { openRepositoryLog } from "./logStore";
 import { RepoColor } from "./RepoColor";
 import { StashesPanel } from "./StashesPanel";
 import { saveVcsSetting } from "./settingsUi";
@@ -847,13 +850,19 @@ export function useIncludedCount(): number {
 export function useIncludedFiles(): readonly FileStatus[] {
   const status = useVcs((s) => s.status);
   const roots = useVcs((s) => s.roots);
+  const selected = useVcs((s) => s.repo ?? s.roots[0]);
   const scope = useStagedRepositoryScope();
   const excluded = useCommit((s) => s.excludedStagedRepos);
   const checks = useCommitChecks();
   const includeByDefault = useWorkflowSettings((s) => s.vcs.commit.includeChangesByDefault);
   return useMemo(
-    () => planCommit(statusForCommit(status, roots, scope, excluded), checks, includeByDefault).included,
-    [status, roots, scope, excluded, checks, includeByDefault],
+    () =>
+      planCommit(
+        workbenchCommitFiles(statusForCommit(status, roots, scope, excluded), roots, selected),
+        checks,
+        includeByDefault,
+      ).included,
+    [status, roots, scope, excluded, selected, checks, includeByDefault],
   );
 }
 
@@ -1056,7 +1065,7 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const phone = useFormFactor((s) => s.formFactor === "phone");
   // A clipped row breaks out on hover to show its whole content, so long-hover tooltips get in the way.
-  const expandOnHover = !phone;
+  const expandOnHover = !phone && !gitWorkbench;
   const treeRef = useRef<TreeHandle>(null);
   const viewRef = useRef<HTMLButtonElement>(null);
   // The modal dialog's tree publishes its own selection; the shared store may hold
@@ -1096,6 +1105,7 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
       changeModules,
       groupByModule,
       (path) => hasIndex(path, { roots: repos, kinds }),
+      import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1",
     );
     return amended ? [amended, ...changes] : changes;
   }, [
@@ -1184,10 +1194,17 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
   // keeping focus in the tree (a click or arrow key walks the changes).
   const followSelection = (nodes: readonly ChangeNode[]) => {
     const node = nodes.length === 1 ? nodes[0] : undefined;
+    if (gitWorkbench && !dialogMode && node?.repository && node.key === `repo:${node.repository}`) {
+      if (!useCommit.getState().operation) void selectRepo(node.repository);
+      openRepositoryLog(node.repository);
+      return;
+    }
     if (mode === "dialog" || node?.type !== "file" || node.group === "ignored" || !node.path) return;
     const active = maybeEditorService()?.activeInput?.();
-    if (active?.kind !== DIFF_KIND || active.key !== followedDiff.current) return;
-    if (diffInput(changeNodeDiff(node)).key === active.key) return;
+    if (!gitWorkbench && (active?.kind !== DIFF_KIND || active.key !== followedDiff.current)) return;
+    if (diffInput(changeNodeDiff(node)).key === active?.key) return;
+    const owner = gitWorkbench ? repoOf(node.path) : null;
+    if (owner && !useCommit.getState().operation) void selectRepo(owner);
     void openDiff((node.historicalDiff ? changeNodeDiffData : changeTreeDiffData)(roots, node), {
       preview: true,
       focus: false,
@@ -1280,7 +1297,13 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
               size="small"
             />
           )}
-          {mode !== "dialog" && <IconButton icon="git-pull" action="vcs.update" size="small" />}
+          {mode !== "dialog" && (
+            <IconButton
+              icon="git-pull"
+              action={import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1" ? "vcs.pull" : "vcs.update"}
+              size="small"
+            />
+          )}
           <IconButton
             ref={viewRef}
             icon="eye"
@@ -1293,7 +1316,7 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
                 { kind: "header", label: "Group By" },
                 { label: "Directory", checked: groupByDir, run: () => setGroupByDir(!groupByDir) },
                 // IDEA offers it once the project has several repositories.
-                ...(repos.length > 1
+                ...(repos.length > 1 && import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1"
                   ? [{ label: "Repository", checked: groupByRepo, run: () => setGroupByRepo(!groupByRepo) }]
                   : []),
                 ...(changeModules.length > 0
@@ -1692,6 +1715,22 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
                 )}
                 {n.detail && n.detailIcon && <Icon name={n.detailIcon} size={14} className={styles.detailIcon} />}
                 {n.detail && <span className={styles.detail}>{n.detail}</span>}
+                {gitWorkbench && n.repository && n.key === `repo:${n.repository}` && (
+                  <IconButton
+                    className={styles.repositoryGraph}
+                    data-row-action
+                    icon="toolwindow-git"
+                    title="Show Git Log"
+                    size="small"
+                    onMouseDown={(event) => event.stopPropagation()}
+                    onPointerDown={(event) => event.stopPropagation()}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      if (n.repository) followSelection([n]);
+                    }}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                  />
+                )}
                 {staging && <StageButton node={n} leadSelected={st.selected && st.lead} />}
               </span>
             );

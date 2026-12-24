@@ -568,6 +568,18 @@ export function ensureEditorLog(id: string, label: string, config?: Pick<LogTab,
   useGitLog.setState((s) => ({ logTabs: [...s.logTabs, tab] }));
 }
 
+export function openRepositoryLog(repo: string) {
+  const id = `repository:${repo}`;
+  const label = repoName(repo);
+  ensureEditorLog(id, label, { repositories: [repo] });
+  focusLogView(id);
+  void maybeEditorService()?.openInput({
+    kind: "git-log",
+    key: `git-log:${id}`,
+    data: { id, label, repository: repo },
+  });
+}
+
 function comparisonFilters(filters: LogFilters, tab: LogTab | undefined): LogFilters {
   const range = tab?.comparison;
   return range
@@ -1086,14 +1098,15 @@ function logRepositoryScope(state: LogState) {
     return { repositories: [], ownerRoots: [] };
   }
   const projectRepo = currentRepoRoot();
-  const projectRoots = registeredRoots.length ? registeredRoots : projectRepo ? [projectRepo] : [];
+  const pinned = import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1" && state.shownLog === "log" && projectRepo;
+  const projectRoots = pinned ? [pinned] : registeredRoots.length ? registeredRoots : projectRepo ? [projectRepo] : [];
   const ownerRoots = tabRoots.length ? tabRoots : projectRoots;
   // A Paths filter can outlive a removed worktree. Intersect it with the live roots
   // below, so a removed path never becomes an external log request.
   const candidates = tabRoots.length
     ? tabRoots
-    : registeredRoots.length
-      ? registeredRoots
+    : pinned || registeredRoots.length
+      ? projectRoots
       : f.repositories?.length
         ? projectRoots
         : [f.path || f.paths?.length ? projectRepo : currentRepo()];
@@ -1994,6 +2007,7 @@ export function goToRefRepositories(state: LogState = useGitLog.getState()): (st
   const logTab = state.logTabs.find((t) => t.id === state.shownLog);
   if (logTab?.repositories?.length) return logTab.repositories;
   if (logTab?.repo) return [logTab.repo];
+  if (import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1" && state.shownLog === "log") return [currentRepoRoot()];
   if (state.filters.repositories?.length) return state.filters.repositories;
   const roots = useVcs.getState().roots;
   return roots.length ? roots : [currentRepo()];

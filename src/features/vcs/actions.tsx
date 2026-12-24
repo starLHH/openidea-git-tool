@@ -61,7 +61,7 @@ import { commitDialogTreeSelection } from "./commitDialogSelection";
 import { amendPreviewNode } from "./amendPreview";
 import { SELECT_AMEND_TARGET, type EarlierAmend } from "./amendTargets";
 import { TOGGLE_IGNORED_FILES } from "./ignoredFiles";
-import { commitTargetsGit, currentPlan } from "./commitSelection";
+import { commitTargetsGit, currentPlan, workbenchCommitFiles } from "./commitSelection";
 import { canRevertResolved, gotoConflict, resolveAtCaret, revertResolved, showConflictsDialog } from "./conflictsUi";
 import { focusedDiffNavigator } from "./diffNavigator";
 import { diffBlamePane, toggleDiffBlame } from "./diffBlame";
@@ -168,12 +168,13 @@ const IN_COMMIT_WINDOW = "vcsAvailable && activeToolWindow == commit";
 
 function canStageAll(includeUntracked: boolean): boolean {
   const { running } = useRunningActions.getState();
+  const { status, roots, repo } = useVcs.getState();
   return (
     stagingAreaOn() &&
     !useCommit.getState().operation &&
     !running.has(STAGE_ALL_TRACKED) &&
     !running.has("vcs.stageAll") &&
-    bulkStagePaths(useVcs.getState().status, includeUntracked).length > 0
+    bulkStagePaths(workbenchCommitFiles(status, roots, repo ?? roots[0]), includeUntracked).length > 0
   );
 }
 

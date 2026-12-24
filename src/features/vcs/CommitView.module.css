@@ -126,6 +126,10 @@
   flex: none;
   color: var(--fg-subtle);
 }
+.repositoryGraph {
+  flex: none;
+  margin-inline-start: auto;
+}
 .detailIcon {
   flex: none;
   --icon-color: var(--fg-subtle);

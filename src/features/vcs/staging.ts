@@ -198,7 +198,10 @@ export function useStagedRepositoryScope() {
   const roots = useVcs((s) => s.roots);
   const groupByRepo = useCommit((s) => s.groupByRepo);
   return useMemo(
-    () => stagedRepositoryScope(status, roots, staging && groupByRepo),
+    () =>
+      import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1"
+        ? null
+        : stagedRepositoryScope(status, roots, staging && groupByRepo),
     [status, roots, staging, groupByRepo],
   );
 }

@@ -110,7 +110,7 @@ pub fn run() {
     }
     let context = tauri::generate_context!();
     #[cfg(debug_assertions)]
-    let context = dev::configure(context);
+    let context = if cfg!(feature = "git-workbench-portable") { context } else { dev::configure(context) };
     if let Some(project) = ide_mcp::stdio_request(&std::env::args().collect::<Vec<_>>()) {
         let app_data = ide_host::data_dirs::data_dir(&context.config().identifier).unwrap_or_default();
         std::process::exit(ide_mcp::stdio::run(&ide_mcp::discovery_path(&app_data), project));
@@ -193,7 +193,11 @@ pub fn run() {
     let app = app.register_asynchronous_uri_scheme_protocol(plugin_web::SCHEME, plugin_web::handle);
     // E2E automation bridge (Tauri MCP), debug builds only, localhost only.
     #[cfg(debug_assertions)]
-    let app = app.plugin(tauri_plugin_mcp_bridge::Builder::new().bind_address("127.0.0.1").build());
+    let app = if cfg!(feature = "git-workbench-portable") {
+        app
+    } else {
+        app.plugin(tauri_plugin_mcp_bridge::Builder::new().bind_address("127.0.0.1").build())
+    };
 
     // Paths macOS asked to open (Finder's Open With, the Dock) before setup ran: the first window takes them.
     let early_opens: Arc<Mutex<Option<Vec<PathBuf>>>> = Arc::default();
@@ -272,8 +276,8 @@ pub fn run() {
         let menu_state = menu::MenuState::default();
         menu::install(app.handle(), &menu_state, &state.recent.list());
         app.manage(state);
-        mobile::start_if_paired(app.handle());
-        {
+        if !ide_host::git_workbench() {
+            mobile::start_if_paired(app.handle());
             let state = app.state::<AppState>();
             state.host.mcp.apply(&state.host);
             let port = state.host.global_settings.effective().debugger.built_in_server_port;

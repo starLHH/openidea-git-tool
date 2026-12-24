@@ -4,6 +4,7 @@
  * merge and Local History editors, remote operations.
  */
 import { auxiliaryWindow } from "@/platform/auxWindow";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { installInclusionSync } from "./inclusionSync";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
 import { installBackendChangelists } from "./backendChangelists";
@@ -15,6 +16,8 @@ import { useTodoSettings } from "@/platform/todo";
 import { editorsFor, registerEditorContribution } from "@/editor/api";
 import {
   notifications,
+  maybeEditorService,
+  toolWindowService,
   onMergeResolved,
   provideChangesViewSelection,
   registerEditorKind,
@@ -84,7 +87,7 @@ import { MergeRebaseWidget } from "./MergeRebaseWidget";
 import { installFileConfirmations } from "./confirmations";
 import { installIgnoredAdditions } from "./ignoredAdditions";
 import { installIncomingCheck } from "./incoming";
-import { closeLogTab, installGitLog, selectGitTab, useGitLog } from "./logStore";
+import { closeLogTab, installGitLog, openRepositoryLog, selectGitTab, useGitLog } from "./logStore";
 import { installSvnToolWindow } from "./svnWorkingCopies";
 import {
   currentRepoRoot,
@@ -203,9 +206,23 @@ export function trackCommitWindow(): () => void {
   };
   sync(workflowSettings().vcs.commit.nonModal);
   const unsub = onWorkflowSettingsChange((w) => w.vcs.commit.nonModal, sync);
+  let openedProject: string | null = null;
+  const showWorkbenchChanges = () => {
+    const { root, roots } = useVcs.getState();
+    if (!root) openedProject = null;
+    if (!root || root === openedProject || !roots[0] || !dispose) return;
+    openedProject = root;
+    toolWindowService().show("commit", false);
+    if (!maybeEditorService()?.activeInput?.()) openRepositoryLog(roots[0]);
+  };
+  const scheduleWorkbenchChanges = () => queueMicrotask(showWorkbenchChanges);
+  if (gitWorkbench) scheduleWorkbenchChanges();
+  const offWorkbench = gitWorkbench ? useVcs.subscribe(scheduleWorkbenchChanges) : () => {};
   return () => {
+    offWorkbench();
     unsub();
     dispose?.();
+    dispose = null;
   };
 }
 

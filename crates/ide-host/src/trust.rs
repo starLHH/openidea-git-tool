@@ -564,8 +564,10 @@ impl crate::Host {
                         crate::github_auth::apply_to_project(&p);
                     });
                 }
-                project.lsp.set_execution_allowed(true);
-                project.lsp.prewarm_java_configuration();
+                project.lsp.set_execution_allowed(!crate::git_workbench());
+                if !crate::git_workbench() {
+                    project.lsp.prewarm_java_configuration();
+                }
             } else {
                 self.environment.project_closed();
                 self.environment.direnv_closed(&project.root);
@@ -594,7 +596,9 @@ impl crate::Host {
                 }
             }
             project.lsp.reconfigure().await;
-            crate::ops::sdk::container_python::ensure(self, &project);
+            if !crate::git_workbench() {
+                crate::ops::sdk::container_python::ensure(self, &project);
+            }
             project.sink.emit(ide_core::IdeEvent::ProjectTrustChanged { root: project.root.clone().into(), trusted });
         }
         for light in self.projects().into_iter().filter(|p| p.light) {

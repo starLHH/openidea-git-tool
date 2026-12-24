@@ -1,0 +1,8 @@
+{
+  "productName": "OpenIDEA Git",
+  "identifier": "ai.l0ng.openidea.git",
+  "bundle": {
+    "active": false,
+    "createUpdaterArtifacts": false
+  }
+}

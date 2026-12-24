@@ -1,4 +1,5 @@
 import { Menu, type MenuItem } from "@/ui";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { useContext, useMemo, useState, type MouseEvent as ReactMouseEvent } from "react";
 import { LogIdContext } from "../logContext";
 import { useGitLog } from "../logStore";
@@ -6,13 +7,22 @@ import { useVcs } from "../store";
 
 export function useLogRepositories() {
   const scope = useContext(LogIdContext);
-  const tab = useGitLog((s) => s.logTabs.find((t) => t.id === (scope ?? s.shownLog)));
+  const id = useGitLog((s) => scope ?? s.shownLog);
+  const tab = useGitLog((s) => s.logTabs.find((t) => t.id === id));
   const roots = useVcs((s) => s.roots);
+  const selected = useVcs((s) => s.repo ?? s.roots[0]);
   const repo = tab?.repo;
   const repositories = tab?.repositories;
-  const key = (repositories?.length ? repositories : repo ? [repo] : roots).join("\0");
+  const actual = repositories?.length
+    ? repositories
+    : repo
+      ? [repo]
+      : gitWorkbench && id === "log" && selected
+        ? [selected]
+        : roots;
+  const key = actual.join("\0");
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useMemo(() => (repositories?.length ? repositories : repo ? [repo] : roots), [key]);
+  return useMemo(() => actual, [key]);
 }
 
 export function useReadOnlyLog() {

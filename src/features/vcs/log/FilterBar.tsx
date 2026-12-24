@@ -99,7 +99,13 @@ function FilterButton({
   );
 }
 
-export function FilterBar({ fileHistory = false }: { fileHistory?: boolean }) {
+export function FilterBar({
+  fileHistory = false,
+  hideBranchesPanel = false,
+}: {
+  fileHistory?: boolean;
+  hideBranchesPanel?: boolean;
+}) {
   const scope = useContext(LogIdContext);
   const shown = useGitLog((s) => s.shownLog);
   const active = !scope || scope === shown;
@@ -410,7 +416,7 @@ export function FilterBar({ fileHistory = false }: { fileHistory?: boolean }) {
       data-active={active ? "" : undefined}
     >
       <div className={styles.filterControls}>
-        {!fileHistory && !comparison && !showBranches && (
+        {!fileHistory && !comparison && !showBranches && !hideBranchesPanel && (
           <IconButton icon="chevron-right" title="Show Branches" size="small" action="vcs.log.showBranches" />
         )}
         <SearchField

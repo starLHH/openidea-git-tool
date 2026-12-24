@@ -5,6 +5,7 @@ import { call, callDesktop, commands, onIdeEvent, type TrustDecisions, type Trus
 import { dirname, useProject } from "@/platform/project";
 import { initializeRemoteTrustMigration, isRemoteRoot, isRemoteWindow } from "@/platform/remote";
 import { provideProjectTrustPrompt, type ProjectTrustScope } from "@/platform/projectTrust";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { askOverSplash } from "@/platform/splash";
 import { registerOverlay, registerSettingsPage, registerWorkbenchBanner } from "@/workbench/contributions";
 import { Button, Checkbox, Dialog, T } from "@/ui";
@@ -334,6 +335,13 @@ export function activate(): () => void {
         ? callDesktop<TrustStatus>("project_trust_status", { path })
         : call(commands.projectTrustStatus(path)));
       if (isCurrent?.() === false) return false;
+      if (gitWorkbench && (scope === "local" || !isRemoteRoot(path))) {
+        if (!status.trusted) {
+          if (scope === "local") await callDesktop("project_trust_set", { path, trusted: true, folder: false });
+          else await call(commands.projectTrustSet(path, true, false));
+        }
+        return isCurrent?.() !== false;
+      }
       if (requireTrust) return status.trusted || promptForTrust(status, scope, true, isCurrent);
       if (scope === "current" && isRemoteRoot(path)) {
         // The server's answer covers what runs there; commands run here need this machine's own.

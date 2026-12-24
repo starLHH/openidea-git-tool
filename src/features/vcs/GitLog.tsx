@@ -1,4 +1,5 @@
 import { tx } from "@/platform/i18n";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { executeAction } from "@/platform/actions";
 import { call, commands } from "@/platform/ipc";
 import { useWorkflowSettings } from "@/platform/workflowSettings";
@@ -45,6 +46,7 @@ import { useLogOptions } from "./logOptions";
 import { LogScope } from "./LogScope";
 import {
   closeLogTab,
+  emptyFilters,
   initLogBranchFilter,
   isLogTab,
   logState,
@@ -188,7 +190,7 @@ export function GitToolWindow() {
 // ---------------------------------------------------------------------------
 // Log
 
-export function LogView() {
+export function LogView({ hideBranchesPanel = false }: { hideBranchesPanel?: boolean }) {
   const scope = useContext(LogIdContext);
   const shown = useGitLog((s) => s.shownLog);
   const paneShown = usePaneShown();
@@ -205,7 +207,7 @@ export function LogView() {
   const vcsLoading = useVcs((s) => s.unavailableRoots.length > 0 && s.loading);
   const remoteBusy = useVcs((s) => !!s.remoteBusy);
   const comparison = useGitLog((s) => !!s.logTabs.find((t) => t.id === (scope ?? s.shownLog))?.comparison);
-  const showBranches = useLogOptions((s) => s.showBranches) && !comparison;
+  const showBranches = useLogOptions((s) => s.showBranches) && !comparison && !hideBranchesPanel;
   const showDetails = useLogOptions((s) => s.showDetails);
   // IDEA's file history shows the file's diff beside the revisions; "Editor" opens it in a tab instead.
   const diffPreview = useLogOptions((s) => s.diffPreview);
@@ -342,15 +344,22 @@ export function LogView() {
   // On mount, when the window switches to another project and when another of its
   // repositories is selected (its branches are needed to notice its refs moving).
   const mounted = useRef(false);
+  const previousRepository = useRef<string | undefined>(undefined);
   useEffect(() => {
     lastRefs.current = null;
     allRefs.current = null;
+    const previous = previousRepository.current;
+    previousRepository.current = repo[0];
+    if (gitWorkbench && (scope ?? shown) === "log" && previous && previous !== repo[0]) {
+      useGitLog.setState({ filters: emptyFilters(), commits: [], selection: [], branchScope: null });
+    }
     if (!scope || scope === useGitLog.getState().shownLog) initLogBranchFilter();
     const state = logState(scope ?? undefined);
-    if (mounted.current || !state.loading) void reloadLog({ preserve: state.commits.length > 0 }, scope ?? undefined);
+    if (mounted.current || !state.loading)
+      void reloadLog({ preserve: !gitWorkbench && state.commits.length > 0 }, scope ?? undefined);
     mounted.current = true;
     if (!readOnly) void loadBranches(false).catch(() => undefined);
-  }, [root, repo, readOnly, scope]);
+  }, [root, repo, readOnly, scope, shown]);
 
   // Once the repository's branches are known, settle the branch filter (the
   // remembered refs, else the current branch) and load the log with it.
@@ -442,7 +451,7 @@ export function LogView() {
       )}
       <SplitPanel id="commits" style={PANE_STYLE} defaultSize="54%" minSize="25%">
         <div className={styles.log}>
-          <FilterBar />
+          <FilterBar hideBranchesPanel={hideBranchesPanel} />
           {!readOnly && repo.length > 0 && <UnavailableReposBanner />}
           {!readOnly && shallowRepo && (
             <div className={styles.shallowHistory}>

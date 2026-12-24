@@ -1042,6 +1042,23 @@ fn unindexed_index_never_scans_or_persists() {
 }
 
 #[test]
+fn disabled_index_stays_empty_after_scope_and_file_updates() {
+    let fx = Fixture::new(&[("a.rs", "fn alpha() {}\n")]);
+    let languages = Arc::new(LanguageRegistry::load(None).unwrap());
+    let idx = ProjectIndex::disabled(&fx.root, languages, Arc::new(Syntax::new()), Arc::new(NullSink));
+    let path = fx.root.join("a.rs");
+    idx.set_scope(Vec::new(), vec!["**/excluded".into()]);
+    idx.update(std::slice::from_ref(&path), &[]);
+    idx.ignore_rules_changed(std::slice::from_ref(&fx.root));
+    idx.mark_recent(&path);
+    assert!(idx.wait_idle(WAIT));
+    assert!(!idx.status().indexing);
+    assert!(files(&idx, "a").is_empty());
+    assert_eq!(idx.recent_files(), vec![path]);
+    assert!(!fx.cache.exists());
+}
+
+#[test]
 fn workspace_scope_excludes_state_from_scans_updates_and_cached_results() {
     let fx = Fixture::new(&[(".openidea/workspace.json", "{}"), ("internal.rs", "fn hidden() {}")]);
     // Simulate a cache produced before the settings root was excluded.

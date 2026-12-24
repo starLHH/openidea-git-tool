@@ -1,9 +1,9 @@
 import type { Page } from "@playwright/test";
 import { expect, ipcCalls, stubDesktop, test } from "./fixtures";
 
-async function openGitLog(page: Page) {
+async function openGitLog(page: Page, toolWindow = true) {
   await stubDesktop(page);
-  await page.evaluate(async () => {
+  await page.evaluate(async (toolWindow) => {
     const primary = "/dev/acme-api";
     const linked = "/dev/acme-web";
     const tip = "1".repeat(40);
@@ -62,7 +62,13 @@ async function openGitLog(page: Page) {
     h.vcs_commit_files = () => [];
     h.vcs_config_get = () => null;
     h.vcs_tags = () => [];
-    h.vcs_status = () => [];
+    h.vcs_status = () =>
+      toolWindow
+        ? []
+        : [
+            { path: "/dev/acme-api/README.md", relPath: "README.md", staged: null, unstaged: "modified" },
+            { path: "/dev/acme-web/package.json", relPath: "package.json", staged: "modified", unstaged: null },
+          ];
     h.vcs_checkout = () => ({ kind: "done" });
     h.vcs_create_branch = () => ({ checkout: { kind: "done" }, created: { tip: "1111111", previousTip: null } });
     const vcsModule = "/src/features/vcs/store.ts";
@@ -74,8 +80,8 @@ async function openGitLog(page: Page) {
     setContext("vcsAvailable", true);
     const actionsModule = "/src/platform/actions.ts";
     const { executeAction } = await import(/* @vite-ignore */ actionsModule);
-    await executeAction("vcs.showLog");
-  });
+    if (toolWindow) await executeAction("vcs.showLog");
+  }, toolWindow);
 }
 
 test("opens a commit's branch menu and acts in its linked repository", async ({ workbench: page }) => {
@@ -93,6 +99,49 @@ test("opens a commit's branch menu and acts in its linked repository", async ({ 
   await expect
     .poll(() => ipcCalls(page, "vcs_create_branch"))
     .toMatchObject([{ repo: "/dev/acme-web", name: "test-branch", start: "refs/remotes/origin/dev", checkout: true }]);
+});
+
+test("Git workbench scopes the editor log to the selected repository and hides its branch panel", async ({
+  workbench: page,
+}, testInfo) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  await openGitLog(page, false);
+  await page.evaluate(async () => {
+    const uiModule = "/src/features/vcs/commitUi.ts";
+    const { openCommit } = await import(/* @vite-ignore */ uiModule);
+    await openCommit();
+  });
+  const changes = page.locator('[data-changes-tree="commit"]');
+  const repository = (name: string) =>
+    changes
+      .getByRole("treeitem", { name: new RegExp(name) })
+      .filter({ has: page.getByRole("button", { name: "Show Git Log" }) })
+      .first();
+  await expect(repository("acme-api")).toBeVisible();
+  await repository("acme-api").click();
+  await expect(page.getByRole("option", { name: /Primary repository commit/ })).toBeVisible();
+  await changes.getByRole("treeitem", { name: /README.md/ }).click();
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const contributions = "/src/workbench/contributions.ts";
+        const { editorService } = await import(/* @vite-ignore */ contributions);
+        return editorService().activeInput()?.path;
+      }),
+    )
+    .toBe("/dev/acme-api/README.md");
+  await repository("acme-web").getByRole("button", { name: "Show Git Log" }).click();
+  await expect(page.getByRole("option", { name: /Linked repository commit/ })).toBeVisible();
+  await expect(page.getByRole("option", { name: /Primary repository commit/ })).toHaveCount(0);
+  const log = page.locator("[data-git-log]", { has: page.getByRole("option", { name: /Linked repository commit/ }) });
+  await expect(log.getByRole("tree", { name: "Branches" })).toHaveCount(0);
+  await expect(log.getByRole("button", { name: "Show Branches", exact: true })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("openidea-git.png"), animations: "disabled" });
+  await log.getByRole("button", { name: "Branch", exact: true }).click();
+  const branchFilter = page.getByRole("dialog", { name: "Filter by Branch" });
+  await branchFilter.getByRole("textbox", { name: "Search branches" }).fill("topic");
+  await branchFilter.getByRole("option", { name: "topic", exact: true }).click();
+  await expect(log.getByRole("button", { name: "Branch: topic", exact: true })).toBeVisible();
 });
 
 test("New Branch on a commit with several branches suggests no name and keeps the selected commit", async ({

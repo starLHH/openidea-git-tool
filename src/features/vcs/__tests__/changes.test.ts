@@ -81,6 +81,31 @@ describe("buildChangeTree by staging state", () => {
 });
 
 describe("buildChangeTree", () => {
+  it("puts each repository above its own staging groups in the Git workbench", () => {
+    const first = fs("front/file.txt", "modified", null);
+    const second = fs("back/file.txt", null, "modified");
+    const tree = buildChangeTree(
+      [first, second],
+      "/r",
+      false,
+      undefined,
+      ["/r/front", "/r/back", "/r/clean"],
+      true,
+      {},
+      true,
+      true,
+      [],
+      [],
+      false,
+      () => true,
+      true,
+    );
+    expect(tree.map((node) => node.repository)).toEqual(["/r/front", "/r/back", "/r/clean"]);
+    expect(tree[0]?.children?.map((node) => [node.group, node.files])).toEqual([["staged", [first]]]);
+    expect(tree[1]?.children?.map((node) => [node.group, node.files])).toEqual([["unstaged", [second]]]);
+    expect(tree[2]?.children).toEqual([]);
+  });
+
   it("groups conflicts, changes and unversioned files (flat)", () => {
     expect(shape(buildChangeTree(status, "/r", false))).toEqual([
       "Merge Conflicts",

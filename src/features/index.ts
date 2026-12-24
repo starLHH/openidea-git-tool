@@ -151,8 +151,22 @@ function activateOne(what: string, name: string, activate: Activate, push: (d: (
  * replay; the engine itself still loads only when Vim mode is on.
  */
 const interactiveNames = new Set(["project-trust", "editor", "app", "search", "vim"]);
-const interactive = deferred.filter((f) => interactiveNames.has(f.name));
-const background = deferred.filter((f) => !interactiveNames.has(f.name));
+const activeFeatures: Feature[] =
+  import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1"
+    ? [
+        { name: "project-trust", load: () => import("./project-trust") },
+        { name: "editor", load: () => import("@/editor/core") },
+        { name: "app", load: () => import("./app") },
+        { name: "welcome", load: () => import("./welcome") },
+        { name: "search", load: () => import("./search") },
+        { name: "vcs", load: () => import("./vcs") },
+        { name: "settings", load: () => import("./settings") },
+        { name: "editorconfig", load: () => import("./editorconfig") },
+        { name: "vim", load: () => import("./vim") },
+      ]
+    : deferred;
+const interactive = activeFeatures.filter((f) => interactiveNames.has(f.name));
+const background = activeFeatures.filter((f) => !interactiveNames.has(f.name));
 
 /** Starts the features anyway when no frame is painted: a hidden or covered window gets none. */
 const NO_FRAME_START_MS = 1000;
@@ -256,7 +270,7 @@ export function activateFeatures(): () => void {
   if (import.meta.env.DEV) {
     // Development starts every feature right away so tests and HMR see every contribution.
     const state = activation();
-    state.run(deferred, () => {
+    state.run(activeFeatures, () => {
       finishInteractiveReady();
       state.allDone();
     });

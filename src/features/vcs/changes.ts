@@ -379,7 +379,49 @@ export function buildChangeTree(
   modules: readonly ChangeModule[] = [],
   byModule = false,
   indexed: (path: string) => boolean = () => true,
+  repositoryFirst = false,
 ): ChangeNode[] {
+  if (repositoryFirst && repos.length > 0) {
+    const scopeNodes = (nodes: ChangeNode[], repo: string): ChangeNode[] =>
+      nodes.map((node) => ({
+        ...node,
+        key: `${repo}:${node.key}`,
+        children: node.children ? scopeNodes(node.children, repo) : undefined,
+      }));
+    const buildFor = (owner: string | null) =>
+      buildChangeTree(
+        status.filter((file) => rootOf(file.path, repos) === owner),
+        root,
+        groupByDir,
+        lists,
+        [],
+        byStaging,
+        heads,
+        false,
+        showUnversionedSeparately,
+        ignored.filter((file) => rootOf(file.path, repos) === owner),
+        modules,
+        byModule,
+        indexed,
+      );
+    return [
+      ...repos.map((repo): ChangeNode => {
+        const children = scopeNodes(buildFor(repo), repo);
+        return {
+          key: `repo:${repo}`,
+          type: "dir",
+          label: repoLabel(repo, root),
+          group: "changes",
+          repository: repo,
+          path: repo,
+          files: [...new Set(children.flatMap((node) => node.files))],
+          children,
+          ...headHint(heads[repo]),
+        };
+      }),
+      ...buildFor(null),
+    ];
+  }
   const repoRoots = byRepo ? repos : [];
   const moduleList = byModule ? modules : [];
   const byGroup = new Map<GroupId, FileStatus[]>();

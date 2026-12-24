@@ -1,5 +1,6 @@
 import { createContext, useContext, type ComponentType } from "react";
 import { create } from "zustand";
+import { showWorkbenchSettingsPage } from "@/platform/gitWorkbench";
 
 // ---------------------------------------------------------------------------
 // Settings pages, shown in the Settings dialog (⌘,) tree. Features contribute
@@ -88,6 +89,7 @@ export function useSettingsForm(): SettingsForm {
 export const useSettingsPages = create<{ pages: Map<string, SettingsPageContribution> }>(() => ({ pages: new Map() }));
 
 export function registerSettingsPage(page: SettingsPageContribution): () => void {
+  if (!showWorkbenchSettingsPage(page.id)) return () => {};
   useSettingsPages.setState((s) => ({ pages: new Map(s.pages).set(page.id, page) }));
   return () =>
     useSettingsPages.setState((s) => {
@@ -102,7 +104,10 @@ export function registerSettingsPage(page: SettingsPageContribution): () => void
 export function registerSettingsPages(list: SettingsPageContribution[]): () => void {
   if (!list.length) return () => {};
   const owned = new Map<string, SettingsPageContribution>();
-  for (const page of list) owned.set(page.id, page);
+  for (const page of list) {
+    if (showWorkbenchSettingsPage(page.id)) owned.set(page.id, page);
+  }
+  if (!owned.size) return () => {};
   useSettingsPages.setState((s) => {
     const pages = new Map(s.pages);
     for (const [id, page] of owned) pages.set(id, page);

@@ -4,6 +4,7 @@ import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import { hasPrimaryModifier } from "@/platform/keymap";
 import { IconButton, SearchField, T, Tree, copyText, showContextMenu, type MenuItem } from "@/ui";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import {
   useCallback,
   useContext,
@@ -699,6 +700,16 @@ export function BranchesPanel() {
             aria-label="Filter branches and tags"
           />
         </div>
+        {gitWorkbench && repositories.length === 1 && (listedRepo ? listedRepo in allBranches : branchesLoaded) && (
+          <div className={styles.branchCounts}>
+            <span>
+              <T>Local</T> {branches.filter((branch) => !branch.remote).length}
+            </span>
+            <span>
+              <T>Remote</T> {branches.filter((branch) => branch.remote && !branch.name.endsWith("/HEAD")).length}
+            </span>
+          </div>
+        )}
         <Tree<BranchTreeNode>
           key={treeId}
           horizontalScroll

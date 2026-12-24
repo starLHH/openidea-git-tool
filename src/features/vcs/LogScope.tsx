@@ -1,4 +1,5 @@
 import { useEffect, useMemo, type ReactNode } from "react";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import type { EditorInput } from "@/workbench/contributions";
 import { LogIdContext, LogOptionsContext } from "./logContext";
 import { applicationLogOptions, rootLogOptions } from "./logOptions";
@@ -29,14 +30,14 @@ export function LogScope({ id, children }: { id: string; children: ReactNode }) 
 }
 
 export function GitLogEditor({ input }: { input: EditorInput }) {
-  const data = input.data as { id: string; label: string };
+  const data = input.data as { id: string; label: string; repository?: string };
   useEffect(() => {
-    ensureEditorLog(data.id, data.label);
+    ensureEditorLog(data.id, data.label, data.repository ? { repositories: [data.repository] } : undefined);
     focusLogView(data.id);
-  }, [data.id, data.label]);
+  }, [data.id, data.label, data.repository]);
   return (
     <LogScope id={data.id}>
-      <LogView />
+      <LogView hideBranchesPanel={gitWorkbench} />
     </LogScope>
   );
 }

@@ -12,7 +12,13 @@ import { upsertTaskSoon } from "@/workbench/tasks";
 import { deleteNotice, deleteToTrash } from "@/workbench/trashDelete";
 import { groupOf, remainingOverrides, renamedFromPath } from "./changes";
 import { runCommitChecks, runCommitModifications, syncCommitEdits } from "./commitChecks";
-import { commitTargetsGit, contributedCheckProblems, currentPlan, selectionOf } from "./commitSelection";
+import {
+  commitTargetsGit,
+  contributedCheckProblems,
+  currentPlan,
+  selectionOf,
+  workbenchCommitFiles,
+} from "./commitSelection";
 import {
   captureCommitDraft,
   keepMessageAfterCommit,
@@ -299,12 +305,15 @@ async function prepareAndCommit(
   const clearMessage = commitSettings.clearInitialMessage;
   const { message, amend } = draft;
   const { project, settings } = useProject.getState();
+  const startingRepo = useVcs.getState().repo ?? useVcs.getState().roots[0];
   const projectIsOpen = () => useProject.getState().project === project;
   const current = () => {
     const active = useProject.getState();
     return (
       project === active.project &&
       settings === active.settings &&
+      (import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1" ||
+        startingRepo === (useVcs.getState().repo ?? useVcs.getState().roots[0])) &&
       (!todoRules || (todoSettings === useTodoSettings.getState() && todoFilter === todoFilterSelection("commit"))) &&
       sameCommitDraft(draft, useCommit.getState())
     );
@@ -1013,12 +1022,13 @@ export async function stageWithoutContent(paths: readonly string[]) {
 
 export async function stageAllChanges(includeUntracked: boolean) {
   const project = useProject.getState().project;
+  const { repo, roots } = useVcs.getState();
   await runOp(includeUntracked ? tx("Stage All") : tx("Stage All Tracked"), async () => {
     await saveAll();
     if (useProject.getState().project !== project) return;
     const status = await call(commands.vcsStatus());
     if (useProject.getState().project !== project) return;
-    const paths = bulkStagePaths(status, includeUntracked);
+    const paths = bulkStagePaths(workbenchCommitFiles(status, roots, repo ?? roots[0]), includeUntracked);
     if (paths.length) await call(commands.vcsStage(paths));
   });
 }

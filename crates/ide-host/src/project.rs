@@ -805,20 +805,27 @@ impl Host {
             })?;
         }
         let project_key = project_key(&root);
-        let index = ProjectIndex::open(
-            &root,
-            &self.local_data_dir.join("index").join(&project_key),
-            index_roots(&root, extra_roots.clone(), &settings.effective(), &member_excludes.read()),
-            excludes.clone(),
-            languages.clone(),
-            self.syntax(),
-            sink.clone(),
-        )?;
+        let scope = index_roots(&root, extra_roots.clone(), &settings.effective(), &member_excludes.read());
+        let index = if crate::git_workbench() {
+            let index = ProjectIndex::disabled(&root, languages.clone(), self.syntax(), sink.clone());
+            index.set_scope(scope, excludes.clone());
+            index
+        } else {
+            ProjectIndex::open(
+                &root,
+                &self.local_data_dir.join("index").join(&project_key),
+                scope,
+                excludes.clone(),
+                languages.clone(),
+                self.syntax(),
+                sink.clone(),
+            )?
+        };
         mark("index");
         let lsp = LspManager::new(root.clone(), languages.clone(), sink.clone());
         lsp.set_java_build_coordinator(self.java_build_coordinator.clone());
         crate::plugins::injections::configure_lsp(&lsp);
-        lsp.set_execution_allowed(trusted.load(Ordering::Acquire));
+        lsp.set_execution_allowed(!crate::git_workbench() && trusted.load(Ordering::Acquire));
         lsp.set_content_roots(language_server_roots(&root, extra_roots.clone()));
         lsp.set_java_build_exclusions(&excludes);
         lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
@@ -1572,7 +1579,7 @@ impl Host {
         let carried_untitled = Some(restore_untitled(&project, carried));
         // A module's sources use the encoding of its POM. Reading the build model can take a while in a
         // large reactor, so it doesn't hold up the window: files it restores before then are decoded again.
-        if project.is_trusted() {
+        if !crate::git_workbench() && project.is_trusted() {
             let (project, config) = (project.clone(), self.config_dir.clone());
             self.runtime.spawn_blocking(move || {
                 if let Err(e) = crate::ops::build::load_source_encodings(&project, &config) {
@@ -1581,20 +1588,24 @@ impl Host {
             });
         }
         project.start_unwatched_document_sync(&self.runtime);
-        project.lsp.prewarm_java_configuration();
-        if let Some(bridge) = &project.kotlin_bridge {
-            bridge.start(&self.runtime);
+        if !crate::git_workbench() {
+            project.lsp.prewarm_java_configuration();
+            if let Some(bridge) = &project.kotlin_bridge {
+                bridge.start(&self.runtime);
+            }
+            if let Some(phpstan) = &project.phpstan {
+                phpstan.start(&self.runtime);
+            }
+            if let Some(swiftlint) = &project.swiftlint {
+                swiftlint.start(&self.runtime);
+            }
+            if let Some(watch) = &project.tsc_watch {
+                watch.apply(&self.runtime);
+            }
         }
-        if let Some(phpstan) = &project.phpstan {
-            phpstan.start(&self.runtime);
-        }
-        if let Some(swiftlint) = &project.swiftlint {
-            swiftlint.start(&self.runtime);
-        }
-        if let Some(watch) = &project.tsc_watch {
-            watch.apply(&self.runtime);
-        }
-        if let Some(cmd) = post_start {
+        if !crate::git_workbench()
+            && let Some(cmd) = post_start
+        {
             self.environment.spawn_post_start(cmd, project.root.clone(), project.sink.clone());
         }
         if project.is_trusted() {
@@ -1603,7 +1614,9 @@ impl Host {
                 crate::github_auth::apply_to_project(&p);
             });
         }
-        crate::ops::sdk::container_python::ensure(self, &project);
+        if !crate::git_workbench() {
+            crate::ops::sdk::container_python::ensure(self, &project);
+        }
         Ok(OpenedProject { project, carried_untitled })
     }
 
