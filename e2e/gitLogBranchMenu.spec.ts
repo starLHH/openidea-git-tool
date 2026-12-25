@@ -68,6 +68,7 @@ async function openGitLog(page: Page, toolWindow = true) {
         : [
             { path: "/dev/acme-api/README.md", relPath: "README.md", staged: null, unstaged: "modified" },
             { path: "/dev/acme-web/package.json", relPath: "package.json", staged: "modified", unstaged: null },
+            { path: "/dev/acme-web/new.txt", relPath: "new.txt", staged: null, unstaged: "untracked" },
           ];
     h.vcs_checkout = () => ({ kind: "done" });
     h.vcs_create_branch = () => ({ checkout: { kind: "done" }, created: { tip: "1111111", previousTip: null } });
@@ -184,6 +185,14 @@ test("Git workbench opens the clicked workspace location from its context menus"
   });
   const changes = page.locator('[data-changes-tree="commit"]');
   const file = changes.getByRole("treeitem", { name: /package.json/ });
+  const untracked = changes.getByRole("treeitem", { name: /new\.txt/ }).getByRole("checkbox");
+  await expect(untracked).toBeChecked();
+  await untracked.click();
+  await page
+    .getByRole("toolbar", { name: "Changes", exact: true })
+    .getByRole("button", { name: "Refresh", exact: true })
+    .click();
+  await expect(untracked).not.toBeChecked();
   const menu = page.getByRole("menu", { name: "Context menu" });
   await file.click({ button: "right" });
   await expect(menu.getByRole("menuitem", { name: "Open in Terminal", exact: true })).toBeVisible();

@@ -1,5 +1,6 @@
 /** Commit tool window model: change groups, directory tree, inclusion (pure). */
 import type { ChangelistState, FileStatus, StagingPatchEntry } from "@/bindings";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import {
   baseName,
   dirName,
@@ -112,8 +113,7 @@ export function commitsStagedPart(fs: FileStatus): boolean {
 export function initialCheck(fs: FileStatus, includeByDefault = true): CheckState {
   if (!includeByDefault) return "none";
   const g = groupOf(fs);
-  // Unversioned files and unresolved conflicts are opt-in, as in IDEA.
-  if (g !== "changes") return "none";
+  if (g !== "changes" && !(gitWorkbench && g === "unversioned")) return "none";
   return commitsStagedPart(fs) ? "staged" : "all";
 }
 

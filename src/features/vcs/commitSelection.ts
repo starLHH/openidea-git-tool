@@ -211,7 +211,9 @@ export interface CommitPress {
  */
 function changedSincePress(file: FileStatus, { listed, roots, written }: CommitPress): boolean {
   const path = stripSlash(file.path);
-  if (listed.has(path) || file.staged || file.unstaged !== "modified") return false;
+  if (listed.has(path) || file.staged) return false;
+  if (gitWorkbench && file.unstaged === "untracked") return true;
+  if (file.unstaged !== "modified") return false;
   const root = rootOf(path, useVcs.getState().roots);
   if (root && !roots.includes(root)) return false;
   return ![...written].some((saved) => isSameOrInside(saved, path));
