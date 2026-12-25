@@ -46,6 +46,7 @@ macro_rules! outline {
 /// `queries/<grammar>/injections.scm`: where the grammar's files embed other languages.
 pub(crate) fn injections(grammar: &str) -> Option<&'static str> {
     match grammar {
+        #[cfg(not(git_workbench))]
         "cfml" => Some(include_str!("../../queries/cfml/injections.scm")),
         _ => None,
     }
@@ -144,6 +145,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "scala",
         language: tree_sitter_scala::LANGUAGE,
@@ -174,6 +176,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["preproc_include", "using_declaration"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "objc",
         language: tree_sitter_objc::LANGUAGE,
@@ -192,6 +195,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["preproc_include", "module_import"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "csharp",
         language: tree_sitter_c_sharp::LANGUAGE,
@@ -202,6 +206,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["using_directive"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "swift",
         language: tree_sitter_swift::LANGUAGE,
@@ -277,6 +282,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "dart",
         language: tree_sitter_dart::LANGUAGE,
@@ -297,6 +303,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "odin",
         language: tree_sitter_odin::LANGUAGE,
@@ -307,6 +314,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_declaration"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "gleam",
         language: tree_sitter_gleam::LANGUAGE,
@@ -329,6 +337,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "elixir",
         language: tree_sitter_elixir::LANGUAGE,
@@ -339,6 +348,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "haskell",
         language: tree_sitter_haskell::LANGUAGE,
@@ -350,6 +360,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "ocaml",
         language: tree_sitter_ocaml::LANGUAGE_OCAML,
@@ -368,6 +379,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["open_module"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "ocaml_interface",
         language: tree_sitter_ocaml::LANGUAGE_OCAML_INTERFACE,
@@ -378,6 +390,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["open_module"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "fsharp",
         language: tree_sitter_fsharp::LANGUAGE_FSHARP,
@@ -402,6 +415,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_decl"],
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "fsharp_signature",
         language: tree_sitter_fsharp::LANGUAGE_SIGNATURE,
@@ -562,6 +576,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: NONE,
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "gdscript",
         language: tree_sitter_gdscript::LANGUAGE,
@@ -572,6 +587,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: &["_init"],
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "cfml",
         language: tree_sitter_cfml::LANGUAGE_CFML,
@@ -592,6 +608,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: NONE,
         constructors: &["init"],
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "cfscript",
         language: tree_sitter_cfml::LANGUAGE_CFSCRIPT,
@@ -602,6 +619,7 @@ pub(crate) static SPECS: &[Spec] = &[
         imports: &["import_statement"],
         constructors: &["init"],
     },
+    #[cfg(not(git_workbench))]
     Spec {
         name: "cfquery",
         language: tree_sitter_cfml::LANGUAGE_CFQUERY,

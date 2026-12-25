@@ -120,7 +120,9 @@ impl AppState {
             languages: languages.clone(),
             syntax,
             sink_for: Box::new(move |window| {
-                if let Some(sink) = sink_mobile.sink(window) {
+                if !ide_host::git_workbench()
+                    && let Some(sink) = sink_mobile.sink(window)
+                {
                     return sink;
                 }
                 with_tray_sync(
@@ -144,10 +146,12 @@ impl AppState {
             .with_subversion(true)
             .with_vcs_provider(ide_host::ops::vcs::p4::provider());
         let host = host.shared();
-        let announce = global_sink.clone();
-        host.set_background_projects_observer(Arc::new(move || announce.emit(IdeEvent::McpBackgroundProjectsChanged)));
-        host.start_background_sweeper();
         if !ide_host::git_workbench() {
+            let announce = global_sink.clone();
+            host.set_background_projects_observer(Arc::new(move || {
+                announce.emit(IdeEvent::McpBackgroundProjectsChanged)
+            }));
+            host.start_background_sweeper();
             host.automations.start(&host);
         }
         let askpass = start_askpass(&app);
@@ -156,12 +160,14 @@ impl AppState {
             host.ssh.set_auth_prompt(server.prompter());
         }
         let iroh = Arc::new(crate::remote_iroh::RemoteIroh::new(&config_dir, &data_dir));
-        let iroh_fs = iroh.clone();
-        host.remote.set_iroh_fs(Arc::new(move |host_id: &str| {
-            let iroh = iroh_fs.clone();
-            let host_id = host_id.to_owned();
-            Box::pin(async move { iroh.open_fs(&host_id).await })
-        }));
+        if !ide_host::git_workbench() {
+            let iroh_fs = iroh.clone();
+            host.remote.set_iroh_fs(Arc::new(move |host_id: &str| {
+                let iroh = iroh_fs.clone();
+                let host_id = host_id.to_owned();
+                Box::pin(async move { iroh.open_fs(&host_id).await })
+            }));
+        }
         Ok(Self {
             recent: RecentProjects::load(&config_dir),
             updates: Default::default(),
@@ -215,8 +221,10 @@ impl AppState {
         }
         // Drop the remote connection only once the local project is actually open.
         // A failed open leaves the window on the host it is still routing to.
-        self.remote_dev.disconnect(window);
-        self.mobile.projects_changed();
+        if !ide_host::git_workbench() {
+            self.remote_dev.disconnect(window);
+            self.mobile.projects_changed();
+        }
         Ok(opened)
     }
 
@@ -237,8 +245,10 @@ impl AppState {
     /// Opens `window` in LightEdit, optionally with a loose file.
     pub fn open_light(&self, window: &str, file: Option<&Path>) -> IdeResult<OpenedProject> {
         let opened = self.host.open_light_with_untitled(window, file)?;
-        self.remote_dev.disconnect(window);
-        self.mobile.projects_changed();
+        if !ide_host::git_workbench() {
+            self.remote_dev.disconnect(window);
+            self.mobile.projects_changed();
+        }
         Ok(opened)
     }
 
@@ -250,9 +260,13 @@ impl AppState {
 
     pub fn close_project_with(&self, window: &str, reason: ide_agent::AgentShutdownReason) {
         crate::system_notifications::clear_window(window);
-        self.remote_dev.disconnect(window);
+        if !ide_host::git_workbench() {
+            self.remote_dev.disconnect(window);
+        }
         self.host.close_project_detached_with(window, reason);
-        self.mobile.projects_changed();
+        if !ide_host::git_workbench() {
+            self.mobile.projects_changed();
+        }
     }
 }
 

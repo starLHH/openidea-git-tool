@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { worktreeRoot } from "./dev-session.ts";
 
@@ -39,8 +39,27 @@ if (command === "build") {
   const output = join(worktreeRoot, "target", "git-workbench");
   mkdirSync(output, { recursive: true });
   const executable = join(output, "OpenIDEA-Git-Slim.exe");
-  copyFileSync(join(worktreeRoot, "target", "git-workbench-size", "openidea.exe"), executable);
-  spawnSync("compact.exe", ["/c", "/exe:lzx", "/q", executable], { stdio: "inherit", windowsHide: true });
+  const source = join(worktreeRoot, "target", "git-workbench-size", "openidea.exe");
+  const upx = process.env.OPENIDEA_UPX;
+  if (upx) {
+    const packed = join(output, `OpenIDEA-Git-Slim.${process.pid}.packed.exe`);
+    try {
+      for (const args of [
+        ["--best", "--lzma", "-o", packed, source],
+        ["-t", packed],
+      ]) {
+        const result = spawnSync(upx, args, { stdio: "inherit", windowsHide: true });
+        if (result.error) throw result.error;
+        if (result.status !== 0) throw new Error(`UPX exited with status ${result.status}`);
+      }
+      copyFileSync(packed, executable);
+    } finally {
+      rmSync(packed, { force: true });
+    }
+  } else {
+    copyFileSync(source, executable);
+    spawnSync("compact.exe", ["/c", "/exe:lzx", "/q", executable], { stdio: "inherit", windowsHide: true });
+  }
   const properties = join(output, "openidea.properties");
   if (!existsSync(properties)) {
     writeFileSync(

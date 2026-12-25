@@ -12,6 +12,12 @@ fn main() {
     let inputs = [manifest.join("src"), manifest.join("queries"), workspace.join("languages")];
 
     let mut h = blake3::Hasher::new();
+    println!("cargo:rustc-check-cfg=cfg(git_workbench)");
+    println!("cargo:rerun-if-env-changed=OPENIDEA_GIT_WORKBENCH");
+    if std::env::var_os("OPENIDEA_GIT_WORKBENCH").is_some() {
+        println!("cargo:rustc-cfg=git_workbench");
+        h.update(b"git-workbench\0");
+    }
     for dir in &inputs {
         println!("cargo:rerun-if-changed={}", dir.display());
         let mut files = Vec::new();

@@ -14,7 +14,7 @@ export async function bootAuxiliaryWindow(aux: { kind: AuxKind; parent: string }
   switch (aux.kind) {
     case "settings": {
       const { bootSettingsWindow } = await import("./settingsWindowBoot");
-      mountWindowRoot(bootSettingsWindow(aux.parent));
+      mountWindowRoot(await bootSettingsWindow(aux.parent));
       return;
     }
     case "comparison": {
@@ -29,7 +29,7 @@ export async function bootAuxiliaryWindow(aux: { kind: AuxKind; parent: string }
     }
     case "editor": {
       const { bootEditorWindow } = await import("./editorWindowBoot");
-      mountWindowRoot(bootEditorWindow(aux.parent));
+      mountWindowRoot(await bootEditorWindow(aux.parent));
       return;
     }
     case "deployment": {

@@ -139,8 +139,10 @@ pub fn run() {
     match &local_data_dir {
         Ok(data) => {
             ide_tools::extend_process_path(data);
-            ide_dap::adapter::set_tools_root(ide_tools::tools_dir(data));
-            ide_sdk::java::add_jdk_root(&ide_tools::jdk::jdks_dir(data));
+            if !ide_host::git_workbench() {
+                ide_dap::adapter::set_tools_root(ide_tools::tools_dir(data));
+                ide_sdk::java::add_jdk_root(&ide_tools::jdk::jdks_dir(data));
+            }
         }
         Err(error) => tracing::error!("{error}"),
     }
@@ -375,7 +377,7 @@ pub fn run() {
                 if let Some(state) = window.try_state::<AppState>() {
                     if let Some(w) = window.try_state::<WindowsState>() {
                         let keep_for_automations = state.host.automations.keeps_local_host_alive(&state.host);
-                        let keep_for_web = state.web_server.is_running();
+                        let keep_for_web = !ide_host::git_workbench() && state.web_server.is_running();
                         let keep_for_update = state.updates.is_installing();
                         // Only macOS apps live on without windows by `closeWithoutWelcome` (the Dock).
                         // Read that flag alone: `settings_get` would also query the credential store.
@@ -455,7 +457,9 @@ pub fn run() {
                     ide_agent::AgentShutdownReason::Quit
                 };
                 ide_db::stop_external_tunnels_on_exit();
-                state.web_server.stop_within(&state.host.runtime, std::time::Duration::from_secs(3));
+                if !ide_host::git_workbench() {
+                    state.web_server.stop_within(&state.host.runtime, std::time::Duration::from_secs(3));
+                }
                 state.host.web.remove_html();
                 state.host.stop_processes_on_exit();
                 state.host.mcp.stop(&state.host);

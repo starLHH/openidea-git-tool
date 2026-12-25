@@ -823,81 +823,88 @@ impl Host {
         };
         mark("index");
         let lsp = LspManager::new(root.clone(), languages.clone(), sink.clone());
-        lsp.set_java_build_coordinator(self.java_build_coordinator.clone());
-        crate::plugins::injections::configure_lsp(&lsp);
-        lsp.set_execution_allowed(!crate::git_workbench() && trusted.load(Ordering::Acquire));
-        lsp.set_content_roots(language_server_roots(&root, extra_roots.clone()));
-        lsp.set_java_build_exclusions(&excludes);
-        lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
-            &root,
-            &build_cache,
-            &settings.effective().languages.java.maven,
-            trusted.load(Ordering::Acquire),
-        ));
-        lsp.set_linked_build_roots(linked_java_builds(&root, &settings.effective().languages.java, &excludes));
-        lsp.set_java_workspace_projects(workspace_projects(&root));
-        lsp.set_java_source_attachments(crate::ops::lsp::load_java_source_attachments(&build_cache));
         let settings = Arc::new(settings);
-        {
-            let settings = settings.clone();
+        lsp.set_execution_allowed(!crate::git_workbench() && trusted.load(Ordering::Acquire));
+        if !crate::git_workbench() {
+            lsp.set_java_build_coordinator(self.java_build_coordinator.clone());
+            crate::plugins::injections::configure_lsp(&lsp);
+            lsp.set_content_roots(language_server_roots(&root, extra_roots.clone()));
+            lsp.set_java_build_exclusions(&excludes);
+            lsp.set_jdtls_import_roots(ide_build::maven_external_roots(
+                &root,
+                &build_cache,
+                &settings.effective().languages.java.maven,
+                trusted.load(Ordering::Acquire),
+            ));
+            lsp.set_linked_build_roots(linked_java_builds(&root, &settings.effective().languages.java, &excludes));
+            lsp.set_java_workspace_projects(workspace_projects(&root));
+            lsp.set_java_source_attachments(crate::ops::lsp::load_java_source_attachments(&build_cache));
+            let shared_settings = settings.clone();
             // Workspace members have independent settings.
             lsp.set_jdtls_shared_hook(Box::new(move || {
-                !is_workspace && settings.effective().languages.java.jdtls_shared
+                !is_workspace && shared_settings.effective().languages.java.jdtls_shared
+            }));
+            self.configure_language_servers(
+                &lsp,
+                &root,
+                &settings,
+                &documents,
+                &sink,
+                ServerScope::Project {
+                    detected_roots: detected_roots.clone(),
+                    external_roots: external_roots.clone(),
+                    member_excludes: member_excludes.clone(),
+                    trusted: trusted.clone(),
+                },
+            );
+            documents.add_observer(Arc::new(LspObserver(lsp.clone())));
+            documents.add_observer(Arc::new(DeployObserver {
+                remote: self.remote.clone(),
+                settings: settings.clone(),
+                root: root.clone(),
+                sink: sink.clone(),
+                runtime: self.runtime.clone(),
+                trusted: trusted.clone(),
             }));
         }
-        self.configure_language_servers(
-            &lsp,
-            &root,
-            &settings,
-            &documents,
-            &sink,
-            ServerScope::Project {
-                detected_roots: detected_roots.clone(),
-                external_roots: external_roots.clone(),
-                member_excludes: member_excludes.clone(),
-                trusted: trusted.clone(),
-            },
-        );
         let syntax = Arc::new(SyntaxCache::new(self.syntax()));
         documents.add_observer(Arc::new(SyntaxObserver(syntax.clone())));
-        documents.add_observer(Arc::new(LspObserver(lsp.clone())));
         documents.add_observer(Arc::new(HistoryObserver::new(history.clone())));
-        documents.add_observer(Arc::new(DeployObserver {
-            remote: self.remote.clone(),
-            settings: settings.clone(),
-            root: root.clone(),
-            sink: sink.clone(),
-            runtime: self.runtime.clone(),
-            trusted: trusted.clone(),
-        }));
         let closed = CancellationToken::new();
         let unity_editor = UnityEditor::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
         let unity_pipeline = UnityPipeline::new(root.clone(), sink.clone(), trusted.clone(), closed.clone());
-        documents.add_observer(Arc::new(UnityObserver { editor: unity_editor.clone(), settings: settings.clone() }));
-
-        let kotlin_bridge = crate::kotlin_bridge::KotlinBridge::new(
-            root.clone(),
-            build_cache.clone(),
-            &self.local_data_dir,
-            settings.clone(),
-            lsp.clone(),
-            sink.clone(),
-            trusted.clone(),
-        );
-        documents.add_observer(kotlin_bridge.clone());
-        let phpstan = crate::phpstan::Phpstan::new(
-            root.clone(),
-            self.config_dir.clone(),
-            self.data_dir.clone(),
-            settings.clone(),
-            sink.clone(),
-            trusted.clone(),
-        );
-        documents.add_observer(phpstan.clone());
-        let swiftlint = crate::swiftlint::SwiftLint::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
-        documents.add_observer(swiftlint.clone());
-        let tsc_watch = crate::tsc_watch::TscWatch::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
-        documents.add_observer(tsc_watch.clone());
+        let (kotlin_bridge, phpstan, swiftlint, tsc_watch) = if crate::git_workbench() {
+            (None, None, None, None)
+        } else {
+            documents
+                .add_observer(Arc::new(UnityObserver { editor: unity_editor.clone(), settings: settings.clone() }));
+            let kotlin_bridge = crate::kotlin_bridge::KotlinBridge::new(
+                root.clone(),
+                build_cache.clone(),
+                &self.local_data_dir,
+                settings.clone(),
+                lsp.clone(),
+                sink.clone(),
+                trusted.clone(),
+            );
+            documents.add_observer(kotlin_bridge.clone());
+            let phpstan = crate::phpstan::Phpstan::new(
+                root.clone(),
+                self.config_dir.clone(),
+                self.data_dir.clone(),
+                settings.clone(),
+                sink.clone(),
+                trusted.clone(),
+            );
+            documents.add_observer(phpstan.clone());
+            let swiftlint =
+                crate::swiftlint::SwiftLint::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
+            documents.add_observer(swiftlint.clone());
+            let tsc_watch =
+                crate::tsc_watch::TscWatch::new(root.clone(), settings.clone(), sink.clone(), trusted.clone());
+            documents.add_observer(tsc_watch.clone());
+            (Some(kotlin_bridge), Some(phpstan), Some(swiftlint), Some(tsc_watch))
+        };
         let repos = Arc::new(RwLock::new(Repos::enclosing(&root)?));
         let backends: Arc<RwLock<Vec<Arc<dyn Backend>>>> = Arc::default();
         // Subversion's settings and prompts belong to this project (and its window).
@@ -1000,16 +1007,24 @@ impl Host {
                     let (ignored, ignored_gone) = ignored_changes(batch);
                     index.ignore_rules_changed(&batch.ignore_rules);
                     index.update(&reported(batch, &changed, &ignored), &reported(batch, &batch.removed, &ignored_gone));
-                    kotlin_bridge.files_changed(changed.iter().chain(&batch.removed));
-                    phpstan.files_removed(batch.removed.iter());
-                    swiftlint.files_removed(batch.removed.iter());
-                    lsp.project_files_changed(batch.created.iter().chain(&batch.removed));
-                    watched_files_changed(&lsp, batch);
-                    if composer_changed(&root, changed.iter().chain(&batch.removed))
-                        || ts_config_changed(changed.iter().chain(&batch.removed))
-                        || cargo_manifest_changed(changed.iter().chain(&batch.removed))
-                    {
-                        lsp.reconfigure_soon();
+                    if let Some(bridge) = &kotlin_bridge {
+                        bridge.files_changed(changed.iter().chain(&batch.removed));
+                    }
+                    if let Some(phpstan) = &phpstan {
+                        phpstan.files_removed(batch.removed.iter());
+                    }
+                    if let Some(swiftlint) = &swiftlint {
+                        swiftlint.files_removed(batch.removed.iter());
+                    }
+                    if !crate::git_workbench() {
+                        lsp.project_files_changed(batch.created.iter().chain(&batch.removed));
+                        watched_files_changed(&lsp, batch);
+                        if composer_changed(&root, changed.iter().chain(&batch.removed))
+                            || ts_config_changed(changed.iter().chain(&batch.removed))
+                            || cargo_manifest_changed(changed.iter().chain(&batch.removed))
+                        {
+                            lsp.reconfigure_soon();
+                        }
                     }
                     // Not while loading: a first `use flake` may write `flake.lock` itself.
                     if trusted.load(Ordering::Acquire)
@@ -1366,8 +1381,8 @@ impl Host {
                     &documents,
                     &history,
                     &lsp,
-                    Some(&kotlin_bridge),
-                    Some(&phpstan),
+                    kotlin_bridge.as_ref(),
+                    phpstan.as_ref(),
                     &repos,
                 )?;
                 Some((r.clone(), w))
@@ -1489,10 +1504,10 @@ impl Host {
             agents,
             statuslines: Mutex::default(),
             notebooks,
-            kotlin_bridge: Some(kotlin_bridge),
-            phpstan: Some(phpstan),
-            swiftlint: Some(swiftlint),
-            tsc_watch: Some(tsc_watch),
+            kotlin_bridge,
+            phpstan,
+            swiftlint,
+            tsc_watch,
             watcher,
             content_watchers: Mutex::new(content_watchers),
             lsp_watchers: Mutex::default(),

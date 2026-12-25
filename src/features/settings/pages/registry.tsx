@@ -1,5 +1,6 @@
 /** Registers the built-in pages as ordinary settings-page contributions and indexes their labels. */
 import { commands } from "@/platform/ipc";
+import { showWorkbenchSettingsPage } from "@/platform/gitWorkbench";
 import { onLanguageListChanged } from "@/platform/languageList";
 import { registerSettingsPage, registerSettingsPages, type SettingsPageContribution } from "@/workbench/contributions";
 import { BEHAVIOR_PAGES } from "./behavior";
@@ -25,26 +26,31 @@ import { VCS_PAGES } from "./vcs";
 
 export { preloadBuiltinPage };
 
-const BUILTIN_PAGES = [
-  ...BEHAVIOR_PAGES,
-  ...SCOPE_PAGES,
-  QUICK_LISTS_PAGE,
-  UPDATES_PAGE,
-  SETTINGS_SYNC_PAGE,
-  ...CORE_PAGES,
-  ...EDITOR_PAGES,
-  ...VCS_PAGES,
-  ...EXECUTION_PAGES,
-  ...DEPLOYMENT_PAGES,
-  ...RUN_TARGET_PAGES,
-  ...TOOLS_PAGES,
-  ...SSH_PAGES,
-  REMOTE_DEVELOPMENT_PAGE,
-  WEB_SERVER_PAGE,
-  ...LANGUAGE_PAGES,
-];
+const BUILTIN_PAGES =
+  import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1"
+    ? [...BEHAVIOR_PAGES, ...CORE_PAGES, ...EDITOR_PAGES, ...VCS_PAGES, ...TOOLS_PAGES].filter((spec) =>
+        showWorkbenchSettingsPage(spec.id),
+      )
+    : [
+        ...BEHAVIOR_PAGES,
+        ...SCOPE_PAGES,
+        QUICK_LISTS_PAGE,
+        UPDATES_PAGE,
+        SETTINGS_SYNC_PAGE,
+        ...CORE_PAGES,
+        ...EDITOR_PAGES,
+        ...VCS_PAGES,
+        ...EXECUTION_PAGES,
+        ...DEPLOYMENT_PAGES,
+        ...RUN_TARGET_PAGES,
+        ...TOOLS_PAGES,
+        ...SSH_PAGES,
+        REMOTE_DEVELOPMENT_PAGE,
+        WEB_SERVER_PAGE,
+        ...LANGUAGE_PAGES,
+      ];
 // Pages whose component another feature registers; listed here so their option labels stay searchable.
-const INDEXED_PAGES = [MCP_SERVER_PAGE];
+const INDEXED_PAGES = import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1" ? [] : [MCP_SERVER_PAGE];
 const specs = new Map<string, PageSpec>([...BUILTIN_PAGES, ...INDEXED_PAGES].map((p) => [p.id, p]));
 
 export function builtinSpec(id: string): PageSpec | undefined {
@@ -77,6 +83,7 @@ export function registerBuiltinPages(opts: { updates?: boolean } = {}): () => vo
   const disposeBuiltins = registerSettingsPages(
     BUILTIN_PAGES.filter((spec) => spec !== UPDATES_PAGE).map(toContribution),
   );
+  if (import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1") return disposeBuiltins;
   // Code Style › <Language> pages come from the backend's language list, which plugins change.
   let live = true;
   let disposeUpdates = () => {};
