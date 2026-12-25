@@ -20,6 +20,7 @@ import {
   vcsMenuLabel,
   type MenuGroupContext,
 } from "@/workbench/contributions";
+import { pathOpenMenu } from "@/workbench/pathOpenMenu";
 import { canAddAsLibrary, isLibraryNode, openAddAsLibraryDialog } from "./addLibrary";
 import { directoryRole, markDirectoryMenu, markFileMenu } from "./markDirectory";
 import { fileColorMenu } from "./fileColor";
@@ -240,7 +241,8 @@ export function contextMenuItems(
   {
     outsideTree = false,
     contributionContext = projectViewMenuGroupContext(nodes),
-  }: { outsideTree?: boolean; contributionContext?: MenuGroupContext } = {},
+    locationTarget,
+  }: { outsideTree?: boolean; contributionContext?: MenuGroupContext; locationTarget?: ProjectNode } = {},
 ): MenuItem[] {
   const hasVirtualFolder = nodes.some((n) => n.virtualFolder);
   if (hasVirtualFolder) {
@@ -275,6 +277,8 @@ export function contextMenuItems(
   const single = nodes.length === 1 ? lead : null;
   const nonRoot = nodes.filter((n) => !n.root);
   const folder = folderOf(lead);
+  const location = locationTarget ?? lead;
+  const locationFolder = location && folderOf(location);
   const files = nodes.filter((n) => !n.dir);
   const singleFile = single && !single.dir ? single : null;
   const project = useProject.getState().project;
@@ -415,6 +419,7 @@ export function contextMenuItems(
   // Open in Right Split / Open In ›
   push(
     files.length > 0 && openInRightSplitItem(files),
+    ...(location && locationFolder ? pathOpenMenu(location.path, locationFolder, location.dir) : []),
     submenu("openIn", "Open In", [
       canRevealInFileManager() && {
         id: "finder",

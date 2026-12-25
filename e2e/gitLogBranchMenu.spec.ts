@@ -161,6 +161,61 @@ test("New Branch on a commit with several branches suggests no name and keeps th
     .toMatchObject([{ repo: "/dev/acme-web", name: "hotfix", start: "1".repeat(40) }]);
 });
 
+test("Git workbench opens the clicked workspace location from its context menus", async ({
+  workbench: page,
+}, testInfo) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  await openGitLog(page, false);
+  await page.evaluate(async () => {
+    const handlers = window.__ipc.handlers;
+    handlers["plugin:opener|reveal_item_in_dir"] = () => null;
+    handlers.fs_open_with_system = () => null;
+    handlers.fs_entry_kind = () => "dir";
+    handlers.term_list = () => [];
+    handlers.term_default_shell = () => "pwsh.exe";
+    handlers.term_available_shells = () => ["pwsh.exe"];
+    handlers.term_spawn = ({ onOutput }) => {
+      setTimeout(() => window.__ipc.send(onOutput, "OpenIDEA test terminal> "), 20);
+      return { id: 1, title: "pwsh", pid: 1 };
+    };
+    handlers.term_resize = () => null;
+    const uiModule = "/src/features/vcs/commitUi.ts";
+    await (await import(/* @vite-ignore */ uiModule)).openCommit();
+  });
+  const changes = page.locator('[data-changes-tree="commit"]');
+  const file = changes.getByRole("treeitem", { name: /package.json/ });
+  const menu = page.getByRole("menu", { name: "Context menu" });
+  await file.click({ button: "right" });
+  await expect(menu.getByRole("menuitem", { name: "Open in Terminal", exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("commit-context-menu.png"), animations: "disabled" });
+  await menu.getByRole("menuitem", { name: "Open in Explorer", exact: true }).click();
+  await expect
+    .poll(() => ipcCalls(page, "plugin:opener|reveal_item_in_dir"))
+    .toMatchObject([{ paths: ["/dev/acme-web/package.json"] }]);
+  const linked = changes
+    .getByRole("treeitem", { name: /acme-web/ })
+    .filter({
+      has: page.getByRole("button", { name: "Show Git Log" }),
+    })
+    .first();
+  await linked.getByRole("button", { name: "Show Git Log" }).click();
+  await page.getByRole("option", { name: /Linked repository commit/ }).click({ button: "right" });
+  await menu.getByRole("menuitem", { name: "Open in Terminal", exact: true }).click();
+  await expect.poll(() => ipcCalls(page, "term_spawn")).toMatchObject([{ options: { cwd: "/dev/acme-web" } }]);
+  const terminal = page.getByRole("region", { name: "Terminal", exact: true });
+  await expect(terminal.locator(".xterm-rows")).toContainText("OpenIDEA test terminal");
+  await page.getByRole("button", { name: "Project", exact: true }).first().click();
+  const project = page.getByRole("tree", { name: "Project" });
+  await project
+    .getByRole("treeitem", { name: /acme-api/ })
+    .first()
+    .click({ button: "right" });
+  await expect(menu.getByRole("menuitem", { name: "Open in Terminal", exact: true })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("project-context-menu.png"), animations: "disabled" });
+  await menu.getByRole("menuitem", { name: "Open in Explorer", exact: true }).click();
+  await expect.poll(() => ipcCalls(page, "fs_open_with_system")).toMatchObject([{ path: "/dev/acme-api" }]);
+});
+
 test("checks out either a local branch or the detached revision from a commit", async ({ workbench: page }) => {
   await openGitLog(page);
   const linked = page.getByRole("option", { name: /Linked repository commit/ });

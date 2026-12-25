@@ -253,6 +253,7 @@ fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
         domain __domain_search search;
         domain __domain_search_commands search_commands;
         domain __domain_syntax syntax;
+        domain __domain_term term;
         domain __domain_vcs vcs;
         domain __domain_vcs_commands vcs_commands;
         raw [fonts::user_font_data]

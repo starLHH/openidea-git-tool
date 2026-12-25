@@ -1243,7 +1243,7 @@ export function ProjectView() {
       prepareNewMenu(target),
     ]).then(() => {
       if (useProjectTree.getState().mode !== state.mode) return;
-      const items = contextMenuItems(target, at, { contributionContext });
+      const items = contextMenuItems(target, at, { contributionContext, locationTarget: segmentTarget(node) });
       if (items.length) showContextMenu(at, items);
     });
   }, []);

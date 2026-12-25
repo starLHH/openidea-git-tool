@@ -2,6 +2,7 @@ import type { Commit } from "@/bindings";
 import { executeAction } from "@/platform/actions";
 import { tx } from "@/platform/i18n";
 import type { MenuItem } from "@/ui";
+import { pathOpenMenu } from "@/workbench/pathOpenMenu";
 import { branchMenu, inRepo } from "../branchMenu";
 import { gitLogContextActions } from "../gitPluginActions";
 import { canApplyCommits, commitKey, commitRepo, type RepoCommit } from "../multiRoot";
@@ -121,6 +122,7 @@ export function commitMenu(c: Commit, selection: Commit[] = [c], fileHistoryTarg
       ? [{ label: "Show Repository at Revision", disabled: many, run: () => browseRepositoryAt(c) }]
       : []),
     ...(fileHistoryTarget ? [single("vcs.log.showFileAtRevision", { arg: actionCommit })] : []),
+    ...(checkoutRepo ? pathOpenMenu(checkoutRepo, checkoutRepo, true) : []),
     ...(selection.length === 2 && many
       ? [{ kind: "action" as const, action: "vcs.log.compareVersions", arg: compareArg, icon: null }]
       : []),

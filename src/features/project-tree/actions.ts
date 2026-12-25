@@ -4,13 +4,19 @@ import { executeAction, getAction, registerActions, type Action } from "@/platfo
 import { getContext } from "@/platform/context";
 import { call, commands } from "@/platform/ipc";
 import { FILE_COLOR_NAMES } from "@/platform/fileColors";
-import { archiveContainerPath, canRevealInFileManager, revealInFileManagerLabel } from "@/platform/fileManager";
+import {
+  archiveContainerPath,
+  canRevealInFileManager,
+  openWithSystemApp,
+  revealInFileManagerLabel,
+} from "@/platform/fileManager";
 import { dirname, useProject } from "@/platform/project";
 import { isUntitledUri, isVirtualUri } from "@/platform/virtualDocs";
 import { showContextMenu, type MenuItem } from "@/ui";
 import {
   maybeEditorService,
   menuGroupItems,
+  notifications,
   projectViewContextLead,
   toolWindowService,
   useProjectViewLead,
@@ -674,6 +680,20 @@ export function registerProjectActions(): () => void {
       when: OPEN,
       keywords: ["show in explorer", "open in finder"],
       run: ({ arg }) => revealInFinder(nodesFrom(contextTarget(arg))),
+    },
+    {
+      id: "project.openFolderInFileManager",
+      title: "Open Folder in File Manager",
+      category: "Project View",
+      icon: "external-link",
+      hidden: true,
+      when: OPEN,
+      run: async ({ arg }) => {
+        if (typeof arg !== "string") return;
+        if (!(await openWithSystemApp(arg))) {
+          notifications().notify({ level: "error", title: "Cannot Open Folder" });
+        }
+      },
     },
     {
       id: "project.downloadTo",

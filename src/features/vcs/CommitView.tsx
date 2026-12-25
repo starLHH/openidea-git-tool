@@ -192,6 +192,7 @@ import {
 import { svnIgnoreSubmenuItems } from "./svnWcOps";
 import { useCommitTargetsGit, workbenchCommitFiles } from "./commitSelection";
 import { gitWorkbench } from "@/platform/gitWorkbench";
+import { pathOpenMenu } from "@/workbench/pathOpenMenu";
 import { openRepositoryLog } from "./logStore";
 import { RepoColor } from "./RepoColor";
 import { StashesPanel } from "./StashesPanel";
@@ -507,7 +508,7 @@ export function copyChangePaths(nodes: ChangeNode[], kind: "absolute" | "name") 
 export function nodeMenu(
   nodes: ChangeNode[],
   repos: readonly string[],
-  opts?: { roots?: readonly ChangeNode[] },
+  opts?: { roots?: readonly ChangeNode[]; target?: ChangeNode },
 ): MenuItem[] {
   // Rows of a root without an index (under Changes) have the menu of the checkbox tree.
   const staging = stagingAreaOn() && !nodes.some((n) => n.group === "changes");
@@ -517,6 +518,14 @@ export function nodeMenu(
   const patchSelection = staging ? { staging: stagingPatchEntries(nodes) } : paths;
   const canExportPatch = !("staging" in patchSelection) || patchSelection.staging.length > 0;
   const first = nodes.find((n) => n.type === "file");
+  const target = opts?.target ?? nodes[0];
+  const targetPath = target?.path;
+  const directory = target?.type === "dir" || target?.files[0]?.dir === true;
+  const deleted = target?.kind === "deleted" || (target?.type === "file" && !directory && !onDiskFilePath(target));
+  const location = targetPath && deleted ? (repoOf(targetPath) ?? dirname(targetPath)) : targetPath;
+  const openLocation = location
+    ? pathOpenMenu(location, directory || deleted ? location : dirname(location), directory || deleted)
+    : [];
   const singleFile = paths.length === 1 && !!first && !first.files[0]?.dir;
   if (nodes[0]?.group === "amend") {
     const file = first ?? changeFileNodes(nodes)[0];
@@ -525,6 +534,7 @@ export function nodeMenu(
     return [
       { label: "Show Diff", icon: "diff", shortcut: shortcutLabel("vcs.showDiff"), run: () => openVcsDiff(data) },
       { kind: "action", action: "vcs.showDiffInNewWindow", arg: data },
+      ...openLocation,
     ];
   }
   const associatedPaths = [
@@ -546,12 +556,13 @@ export function nodeMenu(
   if (nodes.some((node) => node.group === "ignored")) {
     const items: MenuItem[] = [];
     if (first?.path) {
-      if (ignoredDirectory(first)) {
+      if (ignoredDirectory(first) && !openLocation.length) {
         items.push({ kind: "action", action: "project.revealInFinder", arg: first.path });
-      } else {
+      } else if (!ignoredDirectory(first)) {
         items.push({ label: "Jump to Source", icon: "external-link", run: () => jumpToChangeSource(first) });
       }
     }
+    items.push(...openLocation);
     if (openInAssociatedApp && associatedPaths.length) items.push(openInAssociatedApp);
     if (deletable.length) {
       items.push({ label: "Delete…", icon: "trash", run: () => void deleteFiles(deletable) });
@@ -734,6 +745,7 @@ export function nodeMenu(
       run: () => void jumpToChangeSources(nodes),
     },
     ...(openInAssociatedApp ? [openInAssociatedApp] : []),
+    ...openLocation,
     { label: "Copy Path", icon: "copy", run: () => copyChangePaths(nodes, "absolute") },
     { label: "Copy File Name", icon: "copy", run: () => copyChangePaths(nodes, "name") },
     ...(staging ? [] : [{ kind: "separator" as const }, ...fileActions, ...stageActions]),
@@ -1513,7 +1525,7 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
             const nodes = [...sel]
               .map((k) => byKey.get(k))
               .filter((n): n is ChangeNode => !!n && (n.group === "amend") === (node.group === "amend"));
-            showContextMenu(e, nodeMenu(nodes.length ? nodes : [node], repos, { roots }), { owner });
+            showContextMenu(e, nodeMenu(nodes.length ? nodes : [node], repos, { roots, target: node }), { owner });
           }}
           aria-label="Changes"
           empty={

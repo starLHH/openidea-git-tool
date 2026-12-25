@@ -24,6 +24,7 @@ const settingsPages = new Set([
   "vcs.changelists",
   "vcs.shelf",
   "vcs.log",
+  "tools.terminal",
 ]);
 
 export const showWorkbenchSettingsPage = (id: string) => !gitWorkbench || settingsPages.has(id);

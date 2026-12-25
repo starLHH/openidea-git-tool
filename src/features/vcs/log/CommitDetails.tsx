@@ -3,6 +3,7 @@ import { executeAction } from "@/platform/actions";
 import { setContext } from "@/platform/context";
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
+import { dirname } from "@/platform/project";
 import { useWorkflowSettings } from "@/platform/workflowSettings";
 import {
   EmptyState,
@@ -21,6 +22,7 @@ import {
   type TreeHandle,
 } from "@/ui";
 import { maybeEditorService, menuGroupItems, type EditorInput } from "@/workbench/contributions";
+import { pathOpenMenu } from "@/workbench/pathOpenMenu";
 import { useToolWindowLayout } from "@/workbench/toolwindows/store";
 import clsx from "clsx";
 import {
@@ -669,6 +671,7 @@ export function CommitDetails({ commits, fileHistory = false }: { commits: Commi
 /** IDEA's changes browser context menu in the Git Log; `changes` = the files it acts on. */
 export function changesMenu(changes: LogChange[], source?: { commit: Commit; total: number }): MenuItem[] {
   const one = changes.length === 1 ? changes[0]! : null;
+  const location = one?.readOnly ? null : one?.after ? absolutePath(one.path, one.repo) : one?.repo;
   const edit = source ? { arg: { commit: source.commit, changes }, disabled: changes.length >= source.total } : null;
   const pluginPaths = [
     ...new Set(
@@ -700,6 +703,7 @@ export function changesMenu(changes: LogChange[], source?: { commit: Commit; tot
       arg: changes,
       disabled: !canOpenRepositoryVersion(changes),
     },
+    ...(location ? pathOpenMenu(location, one?.after ? dirname(location) : location, !one?.after) : []),
     { kind: "separator" },
     {
       kind: "action",

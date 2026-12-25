@@ -5,9 +5,9 @@ use ide_host::ops::fs;
 use std::path::PathBuf;
 use tauri::{State, Window};
 
-/// Opens a project file with its default application (Office, PDF readers). The checks run here,
+/// Opens a project file or directory with its default application. The checks run here,
 /// in the backend, instead of widening the webview's opener permissions: the window must be a
-/// trusted local project and the file must lie inside it.
+/// trusted local project and the path must lie inside it.
 #[desktop_command(trust = always)]
 #[tauri::command]
 #[specta::specta]

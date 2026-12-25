@@ -160,6 +160,7 @@ const activeFeatures: Feature[] =
         { name: "welcome", load: () => import("./welcome") },
         { name: "search", load: () => import("./search") },
         { name: "vcs", load: () => import("./vcs") },
+        { name: "terminal", load: () => import("./terminal") },
         { name: "settings", load: () => import("./settings") },
         { name: "editorconfig", load: () => import("./editorconfig") },
         { name: "vim", load: () => import("./vim") },

@@ -663,8 +663,8 @@ pub fn system_open_target(host: &Host, window: &str, path: PathBuf) -> IdeResult
     let project = host.project(window)?;
     let real =
         ide_core::canonicalize(&path).map_err(|_| IdeError::not_found(format!("{}: no such file", path.display())))?;
-    if !real.is_file() {
-        return Err(IdeError::invalid(format!("{}: not a file", path.display())));
+    if !real.is_file() && !real.is_dir() {
+        return Err(IdeError::invalid(format!("{}: not a file or directory", path.display())));
     }
     let roots: Vec<PathBuf> = std::iter::once(project.root.clone())
         .chain(project.content_roots())
