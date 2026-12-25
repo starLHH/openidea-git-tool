@@ -5,6 +5,7 @@
  */
 import type { ChangelistState, FileStatus } from "@/bindings";
 import { useMemo } from "react";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { onWorkflowSettingsChange, useWorkflowSettings, workflowSettings } from "@/platform/workflowSettings";
 import {
   addedThenDeleted,
@@ -57,6 +58,17 @@ export const onStagingAreaChange = (listener: () => void) => onWorkflowSettingsC
 
 export const isIntentToAdd = (file: FileStatus) => file.staged === null && file.unstaged === "added";
 
+export function canRollbackUntracked(file: FileStatus): boolean {
+  return (
+    gitWorkbench &&
+    file.staged === null &&
+    file.unstaged === "untracked" &&
+    !file.dir &&
+    !file.path.endsWith("/") &&
+    hasIndex(file.path)
+  );
+}
+
 export function canRestoreUnstaged(file: FileStatus): boolean {
   return (
     !isIntentToAdd(file) &&
@@ -67,7 +79,9 @@ export function canRestoreUnstaged(file: FileStatus): boolean {
 }
 
 export function unstagedSelection(nodes: readonly ChangeNode[]): FileStatus[] {
-  return filesOf(nodes.filter((node) => node.group === "unstaged")).filter(canRestoreUnstaged);
+  return filesOf(
+    nodes.filter((node) => node.group === "unstaged" || (gitWorkbench && node.group === "unversioned")),
+  ).filter((file) => canRestoreUnstaged(file) || canRollbackUntracked(file));
 }
 
 /**

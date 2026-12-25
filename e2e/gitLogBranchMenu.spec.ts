@@ -218,6 +218,77 @@ test("Git workbench pushes the chosen repository directly and pushes again after
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("Git workbench updates all Git repositories from the branch toolbar without opening a dialog", async ({
+  workbench: page,
+}, testInfo) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  await openGitLog(page, false);
+  const roots = ["/dev/acme-api", "/dev/acme-web"];
+  await page.evaluate((roots) => {
+    const h = window.__ipc.handlers;
+    const branchInfo = h.vcs_branch_info!;
+    h.vcs_branch_info = (args) => ({ ...(branchInfo(args) as object), upstream: "origin/release" });
+    h.vcs_project_update_plan = () => roots.map((root) => ({ root, parent: null, detachedSubmodule: false }));
+    h.vcs_remote = () => null;
+  }, roots);
+  const toolbar = page.locator('[data-branches-widget="toolbar"]');
+  const update = page.getByRole("button", { name: "Update Project", exact: true });
+  await expect(update).toBeVisible();
+  const branchBox = await toolbar.boundingBox();
+  const updateBox = await update.boundingBox();
+  expect(updateBox!.x).toBeGreaterThanOrEqual(branchBox!.x + branchBox!.width);
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(async (theme) => {
+      const themeModule = "/src/workbench/theme.ts";
+      const { setTheme } = await import(/* @vite-ignore */ themeModule);
+      await setTheme(theme);
+    }, theme);
+    await expect(update).toBeVisible();
+    await page
+      .locator("header")
+      .first()
+      .screenshot({ path: testInfo.outputPath(`update-${theme}.png`) });
+  }
+  await update.press("Enter");
+  await expect.poll(() => ipcCalls(page, "vcs_project_update_plan")).toEqual([{ roots }]);
+  await expect
+    .poll(() => ipcCalls(page, "vcs_remote"))
+    .toMatchObject(roots.map((repo) => ({ repo, op: { op: "updateProjectBranch" } })));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("Git workbench rolls back only the selected untracked file", async ({ workbench: page }) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  await openGitLog(page, false);
+  const path = "/dev/acme-web/new.txt";
+  await page.evaluate(async (path) => {
+    const h = window.__ipc.handlers;
+    h.vcs_status_paths = ({ paths }) =>
+      (h.vcs_status!({}) as { path: string }[]).filter((file) => (paths as string[]).includes(file.path));
+    h.fs_delete = () => {
+      const current = h.vcs_status!({}) as { path: string }[];
+      h.vcs_status = () => current.filter((file) => file.path !== path);
+      return null;
+    };
+    const uiModule = "/src/features/vcs/commitUi.ts";
+    const { openCommit } = await import(/* @vite-ignore */ uiModule);
+    await openCommit();
+  }, path);
+  const commit = page.getByRole("region", { name: "Commit", exact: true });
+  const file = commit.getByRole("treeitem", { name: /new\.txt/ });
+  await file.click();
+  await commit.getByRole("button", { name: "Rollback…", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Rollback Changes" });
+  await expect(dialog.getByRole("checkbox", { name: "Include new.txt" })).toBeChecked();
+  await expect(dialog.getByText("Selected untracked files will be moved to the Trash.")).toBeVisible();
+  await expect(dialog.getByRole("checkbox", { name: "Include package.json" })).toHaveCount(0);
+  expect(await ipcCalls(page, "fs_delete")).toEqual([]);
+  await dialog.getByRole("button", { name: "Rollback", exact: true }).click();
+  await expect.poll(() => ipcCalls(page, "fs_delete")).toEqual([{ path, permanently: false }]);
+  await expect(file).toHaveCount(0);
+  expect(await ipcCalls(page, "vcs_discard")).toEqual([]);
+});
+
 test("New Branch on a commit with several branches suggests no name and keeps the selected commit", async ({
   workbench: page,
 }) => {

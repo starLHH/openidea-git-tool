@@ -1,12 +1,17 @@
-import { isCancelled, isTauri } from "@/platform/ipc";
+import { executeAction } from "@/platform/actions";
+import { gitWorkbench } from "@/platform/gitWorkbench";
+import { tx } from "@/platform/i18n";
+import { call, commands, isCancelled, isTauri } from "@/platform/ipc";
 import { hostSupports } from "@/platform/hostCommands";
 import { onWorkflowSettingsChange, workflowSettings } from "@/platform/workflowSettings";
+import { notifications } from "@/workbench/contributions";
 import { cancelIncomingCheck, fetchIncomingRemotes, inspectIncomingRefs } from "./incomingRequest";
 import { errorMessage, logConsole } from "./ops";
 import { branchRepositoryRoots } from "./repoBranches";
-import { refreshNow, useVcs, type VcsState } from "./store";
+import { refreshNow, repoName, unfetchedBranch, useVcs, type VcsState } from "./store";
 
 const FIRST_DELAY = 20_000;
+const UPDATE_NOTICE = "vcs.workbenchIncoming";
 
 const intervalMs = () => workflowSettings().vcs.git.incomingCheckInterval * 60_000;
 
@@ -101,6 +106,40 @@ export function installIncomingCheck(): () => void {
   let generation = 0;
   let running = false;
   let disposed = false;
+  let lastIncoming = "";
+
+  const notifyIncoming = async (roots: readonly string[], stale: () => boolean) => {
+    const branches = await Promise.all(roots.map((repo) => call(commands.vcsBranchInfo(repo)).catch(() => null)));
+    const { unfetched, remoteBusy } = useVcs.getState();
+    if (stale() || remoteBusy) return;
+    const incoming = roots.flatMap((repo, i) => {
+      const branch = branches[i];
+      if (!branch?.head) return [];
+      const pending = unfetchedBranch(unfetched, repo, branch.head, branch.trackedTip);
+      if (!pending && branch.behind <= 0) return [];
+      return [
+        {
+          id: [repo, branch.head, pending?.advertisedCommit ?? branch.trackedTip?.commit ?? branch.behind],
+          label: `${repoName(repo)} · ${branch.head}`,
+        },
+      ];
+    });
+    const key = incoming.length ? JSON.stringify(incoming.map(({ id }) => id)) : "";
+    if (key === lastIncoming) return;
+    lastIncoming = key;
+    if (!incoming.length) {
+      notifications().expire?.(UPDATE_NOTICE);
+      return;
+    }
+    notifications().notify({
+      key: UPDATE_NOTICE,
+      group: "vcs",
+      level: "info",
+      title: tx("Project updates available"),
+      body: incoming.map(({ label }) => label).join("\n"),
+      actions: [{ label: "Update Project", run: () => void executeAction("vcs.updateGitProject") }],
+    });
+  };
 
   const schedule = (delay: number) => {
     clearTimeout(timer);
@@ -131,6 +170,7 @@ export function installIncomingCheck(): () => void {
       if (mode === "check") await checkIncoming(roots, stale);
       else if ((await fetchIncoming(roots, mode === "always" ? new Map() : deferred, stale)) && !stale())
         await refreshNow();
+      if (gitWorkbench && !stale() && !useVcs.getState().remoteBusy) await notifyIncoming(roots, stale);
     } finally {
       running = false;
       schedule(stale() ? FIRST_DELAY : intervalMs());
@@ -140,6 +180,10 @@ export function installIncomingCheck(): () => void {
   const restart = () => {
     generation++;
     deferred = new Map();
+    if (lastIncoming) {
+      lastIncoming = "";
+      notifications().expire?.(UPDATE_NOTICE);
+    }
     if (useVcs.getState().unfetched.size) useVcs.setState({ unfetched: new Map() });
     void cancelIncomingCheck();
     schedule(FIRST_DELAY);
@@ -165,6 +209,7 @@ export function installIncomingCheck(): () => void {
   schedule(FIRST_DELAY);
   return () => {
     disposed = true;
+    if (lastIncoming) notifications().expire?.(UPDATE_NOTICE);
     clearTimeout(timer);
     if (useVcs.getState().unfetched.size) useVcs.setState({ unfetched: new Map() });
     void cancelIncomingCheck();

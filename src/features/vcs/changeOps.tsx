@@ -70,7 +70,14 @@ import unstashStyles from "./UnstashDialog.module.css";
 import { tx, txPart, txTemplate } from "@/platform/i18n";
 import type { EarlierAmend } from "./amendTargets";
 import { inspectSubmoduleRollback } from "./submoduleRollback";
-import { bulkStagePaths, hasIndex, isIntentToAdd, stashableRoots, stagingAreaOn } from "./staging";
+import {
+  bulkStagePaths,
+  canRollbackUntracked,
+  hasIndex,
+  isIntentToAdd,
+  stashableRoots,
+  stagingAreaOn,
+} from "./staging";
 
 export function firstLine(message: string): string {
   return (
@@ -737,38 +744,38 @@ export async function deleteFiles(paths: readonly string[]) {
     ),
   });
   if (!ok || commandSession() !== session) return;
-  await runOp(
-    "Delete",
-    async () => {
-      const thaw = freezeLocalChanges();
-      const { deleted, failed } = await deleteToTrash(
-        paths,
-        (path, permanent) => call(commands.fsDelete(path, permanent)),
-        permanently,
-        deleteMany,
-      ).finally(() => {
-        thaw();
-        scheduleRefresh(0);
-      });
-      if (deleted.length) notifyFileOperation({ kind: "deleted", paths: deleted.map((item) => item.path) });
-      if (failed.length)
-        throw new Error(failed.map(({ path, error }) => `${baseName(path)}: ${errorMessage(error)}`).join("\n"));
-    },
-    { refresh: false },
-  );
+  await runOp("Delete", () => removeLocalFiles(paths, permanently), { refresh: false });
+}
+
+async function removeLocalFiles(paths: readonly string[], permanently = false) {
+  const thaw = freezeLocalChanges();
+  const { deleted, failed } = await deleteToTrash(
+    paths,
+    (path, permanent) => call(commands.fsDelete(path, permanent)),
+    permanently,
+    deleteMany,
+  ).finally(() => {
+    thaw();
+    scheduleRefresh(0);
+  });
+  if (deleted.length) notifyFileOperation({ kind: "deleted", paths: deleted.map((item) => item.path) });
+  if (failed.length)
+    throw new Error(failed.map(({ path, error }) => `${baseName(path)}: ${errorMessage(error)}`).join("\n"));
+  return deleted.length;
 }
 
 /** Files the Rollback action applies to by default. */
 export function rollbackCandidates(
   paths?: readonly string[],
   status: readonly FileStatus[] = useVcs.getState().status,
+  includeUntracked = false,
 ): FileStatus[] {
+  const set = new Set(paths?.map(stripSlash));
   const changed = status.filter((f) => {
     const g = groupOf(f);
-    return g === "changes" || g === "conflicts";
+    return g === "changes" || g === "conflicts" || (includeUntracked && set.has(f.path) && canRollbackUntracked(f));
   });
   if (!paths?.length) return changed;
-  const set = new Set(paths.map(stripSlash));
   // A selected change is just that change; other paths are folders and take the changes below them.
   const entries = new Set(status.map((f) => stripSlash(f.path)));
   const folders = [...set].filter((s) => !entries.has(s));
@@ -827,6 +834,7 @@ function RollbackDialog({
   scope: "all" | "unstaged";
 }) {
   const [selected, setSelected] = useState(() => new Set(files.map((f) => f.path)));
+  const [session] = useState(projectSession);
   const [deleteAdded, setDeleteAdded] = useState(false);
   const [restoreCheckouts, setRestoreCheckouts] = useState(true);
   const [submodules, setSubmodules] = useState<Awaited<ReturnType<typeof inspectSubmoduleRollback>> | null>(null);
@@ -851,11 +859,12 @@ function RollbackDialog({
     const plan = submodules?.get(file.path);
     return !plan || plan.indexPaths.length || (checkout && plan.worktree.length);
   });
-  const normal = chosen.filter((file) => !submodules?.has(file.path));
+  const untracked = chosen.filter((file) => !submodules?.has(file.path) && canRollbackUntracked(file));
+  const normal = chosen.filter((file) => !submodules?.has(file.path) && !canRollbackUntracked(file));
   const addedFiles = normal.some((file) => rollbackKind(file) === "added");
   const counts = { added: 0, modified: 0, deleted: 0 };
   for (const file of chosen) {
-    const kind = scope === "unstaged" ? file.unstaged : rollbackKind(file);
+    const kind = canRollbackUntracked(file) ? "added" : scope === "unstaged" ? file.unstaged : rollbackKind(file);
     counts[kind === "added" || kind === "deleted" ? kind : "modified"]++;
   }
   const { added, modified, deleted } = counts;
@@ -864,7 +873,7 @@ function RollbackDialog({
     onDone?.();
   };
   const run = async () => {
-    if (!submodules || !chosen.length) return;
+    if (!submodules || !chosen.length || session !== projectSession()) return;
     onClose();
     try {
       await runOp(
@@ -907,10 +916,22 @@ function RollbackDialog({
           if (gitlinks.size) {
             await call(commands.vcsRollbackSubmodules([...gitlinks], scope === "all" ? "head" : "index", checkout));
           }
+          if (!untracked.length || session !== projectSession()) return chosen.length - untracked.length;
+          const paths = untracked.map((file) => file.path);
+          const latest = await call(commands.vcsStatusPaths(paths));
+          if (session !== projectSession()) return 0;
+          const current = new Set(latest.filter(canRollbackUntracked).map((file) => file.path));
+          const changed = paths
+            .filter((path) => !current.has(path))
+            .map(baseName)
+            .join(", ");
+          if (changed)
+            throw new Error(tx`File status changed. Review these files before rolling them back: ${changed}`);
+          return chosen.length - untracked.length + (await removeLocalFiles(paths));
         },
         {
           refresh: false,
-          success: chosen.length === 1 ? tx("Rolled back 1 file") : tx`Rolled back ${chosen.length} files`,
+          success: (count) => (!count ? "" : count === 1 ? tx("Rolled back 1 file") : tx`Rolled back ${count} files`),
         },
       );
       await refreshNow();
@@ -975,6 +996,11 @@ function RollbackDialog({
             ) : (
               <T>Rollback discards uncommitted changes in the selected files.</T>
             )}
+          </p>
+        )}
+        {untracked.length > 0 && (
+          <p className={rollbackStyles.warning}>
+            <T>Selected untracked files will be moved to the Trash.</T>
           </p>
         )}
         {checkout && selectedCheckouts.length > 0 && (

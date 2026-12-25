@@ -4,9 +4,10 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEve
 import clsx from "clsx";
 import { create } from "zustand";
 import type { Branch } from "@/bindings";
-import { executeAction, useActions } from "@/platform/actions";
+import { executeAction, useActions, useRunningActions } from "@/platform/actions";
 import { useContextKeys } from "@/platform/context";
 import { useFormFactor } from "@/platform/formFactor";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { useProject } from "@/platform/project";
 import { bindingsFor, normalizeBinding, registerKeyClaim, shortcutLabel, strokeOf } from "@/platform/keymap";
 import {
@@ -114,6 +115,8 @@ export function StatusBranchWidget() {
 
 export function BranchWidget({ place = "toolbar" }: { place?: BranchWidgetPlace }) {
   const available = useVcs((s) => s.available);
+  const updateDisabled = useVcs((s) => !!s.remoteBusy || s.hasRemotes === false || !s.roots.length);
+  const updating = useRunningActions((s) => s.running.has("vcs.updateGitProject"));
   const current = useActiveRepository();
   const roots = useBranchRepositories(current);
   const count = roots.length;
@@ -190,6 +193,14 @@ export function BranchWidget({ place = "toolbar" }: { place?: BranchWidgetPlace 
         <BranchSync behind={branch.behind} ahead={ahead} unfetched={!!pending} showCounts={false} onSelect={openSync} />
         {toolbar && <Icon name="chevron-down" size={16} className={styles.widgetChevron} />}
       </BarButton>
+      {gitWorkbench && toolbar && (
+        <IconButton
+          icon="git-pull"
+          title="Update Project"
+          action="vcs.updateGitProject"
+          disabled={updateDisabled && !updating}
+        />
+      )}
     </>
   );
 }

@@ -9,6 +9,15 @@ let calls: Array<{ root: string | null; skip: string[]; background: boolean; req
 let cancelled: RequestId[];
 let pending: Promise<void> | null;
 let observed: Record<string, UnfetchedBranch[]>;
+let behind: Record<string, number>;
+const { notice, workbench } = vi.hoisted(() => ({ notice: vi.fn(), workbench: { enabled: false } }));
+
+vi.mock("@/platform/gitWorkbench", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/platform/gitWorkbench")>()),
+  get gitWorkbench() {
+    return workbench.enabled;
+  },
+}));
 
 vi.mock("@tauri-apps/api/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tauri-apps/api/core")>()),
@@ -24,9 +33,9 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
     isTauri: () => true,
     commands: {
       ...real.commands,
-      vcsBranchInfo: async () => ({
+      vcsBranchInfo: async (root: string) => ({
         status: "ok",
-        data: { head: "main", headCommit: "c1", upstream: null, ahead: 0, behind: 0 },
+        data: { head: "main", headCommit: "c1", upstream: null, ahead: 0, behind: behind[root] ?? 0 },
       }),
       vcsCheckIncoming: async (root: string) => ({
         status: "ok",
@@ -71,12 +80,15 @@ import { runRemote } from "../ops";
 import { unfetchedBranch, useVcs } from "../store";
 
 beforeEach(() => {
-  provideNotificationService({ notify: () => undefined, expire: () => undefined });
+  notice.mockClear();
+  workbench.enabled = false;
+  provideNotificationService({ notify: notice, expire: () => undefined });
   failing = new Set();
   calls = [];
   cancelled = [];
   pending = null;
   observed = {};
+  behind = {};
   useVcs.setState({
     available: true,
     root: "/ws",
@@ -166,6 +178,28 @@ describe("fetchIncoming", () => {
 });
 
 describe("installIncomingCheck", () => {
+  it("offers a project update once when a different repository has incoming commits", async () => {
+    vi.useFakeTimers();
+    workbench.enabled = true;
+    behind["/ws/c"] = 2;
+    useProject.setState({ settings: { vcs: { git: { incomingCheck: "check", incomingCheckInterval: 1 } } } } as never);
+    const dispose = installIncomingCheck();
+    try {
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(notice).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Project updates available",
+          body: "c · main",
+          actions: [expect.objectContaining({ label: "Update Project" })],
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(notice).toHaveBeenCalledTimes(1);
+    } finally {
+      dispose();
+    }
+  });
+
   it("publishes only matching observations in check-only mode and clears them when disabled", async () => {
     vi.useFakeTimers();
     const root = ROOTS[0]!;

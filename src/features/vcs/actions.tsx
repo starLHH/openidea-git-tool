@@ -112,6 +112,7 @@ import {
   fetchAndReviewPush,
   showPushDialog,
   showUpdateDialog,
+  updateGitProject,
   type PushReviewTarget,
   type PushTarget,
   type UpdateTarget,
@@ -144,6 +145,7 @@ import {
 import {
   bulkStagePaths,
   canRestoreUnstaged,
+  canRollbackUntracked,
   hasIndex,
   ROLLBACK_UNSTAGED,
   STAGE_ALL_TRACKED,
@@ -290,7 +292,7 @@ function unstagedRollbackFiles(arg: unknown) {
   const paths = explicit ?? (commitWindowFocused() ? useCommit.getState().unstagedSelection : []);
   return [...new Set(paths)].flatMap((path) => {
     const file = statusOf(path);
-    return file && canRestoreUnstaged(file) ? [file] : [];
+    return file && (canRestoreUnstaged(file) || canRollbackUntracked(file)) ? [file] : [];
   });
 }
 
@@ -679,6 +681,16 @@ export function registerVcsActions(): () => void {
       run: ({ arg }) => showUpdateDialog(arg && typeof arg === "object" ? (arg as UpdateTarget) : {}),
     },
     {
+      id: "vcs.updateGitProject",
+      title: "Update Project",
+      category: "Git",
+      icon: "git-pull",
+      when: VCS,
+      indicatesRunning: true,
+      enabled: () => gitWorkbench && !useVcs.getState().remoteBusy && gitRepos().length > 0,
+      run: updateGitProject,
+    },
+    {
       id: "vcs.pull",
       title: "Pull…",
       category: "Git",
@@ -951,7 +963,7 @@ export function registerVcsActions(): () => void {
         const dialog = commitDialogTreeSelection();
         if (dialog && !explicit?.length) {
           if (dialog.paths.length) {
-            const files = rollbackCandidates(dialog.paths);
+            const files = rollbackCandidates(dialog.paths, undefined, true);
             if (files.length) showRollbackDialog(files);
           }
           return;
@@ -977,14 +989,10 @@ export function registerVcsActions(): () => void {
           }
         }
         const sel = useCommit.getState().selection;
-        const fromSel = focused && sel.length ? rollbackCandidates(sel) : null;
-        const paths = explicit?.length
-          ? explicit
-          : fromSel?.length
-            ? sel
-            : focused
-              ? currentPlan().included.map((f) => f.path)
-              : undefined;
+        if (explicit?.length) return showRollbackDialog(rollbackCandidates(explicit, undefined, true));
+        const fromSel = focused && sel.length ? rollbackCandidates(sel, undefined, true) : [];
+        if (fromSel.length) return showRollbackDialog(fromSel);
+        const paths = focused ? currentPlan().included.map((f) => f.path) : undefined;
         if (paths?.length) return showRollbackDialog(rollbackCandidates(paths));
         const active = maybeEditorService()?.activePath();
         const activeChanged = active ? rollbackCandidates([active]) : [];

@@ -89,6 +89,12 @@ export function showUpdateDialog(target: UpdateTarget = {}) {
   openDialog((close) => <UpdateDialog repos={repos} onClose={close} />);
 }
 
+export async function updateGitProject() {
+  const repos = gitRepos();
+  if (repos.length && !useVcs.getState().remoteBusy)
+    await updateProject(workflowSettings().vcs.git.updateMethod === "rebase", repos);
+}
+
 async function updateProject(rebase: boolean, repos: Array<string | null>) {
   const project = useProject.getState().project;
   await saveAll();
