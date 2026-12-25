@@ -1094,6 +1094,7 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
 
   const repos = useVcs((s) => s.roots);
   const unavailableRoots = useVcs((s) => s.unavailableRoots);
+  const remoteBusy = useVcs((s) => !!s.remoteBusy);
   const heads = useVcs((s) => s.heads);
   const projectRoot = useProject((s) => s.project?.root ?? null);
   // The groups and folders the user collapsed survive a restart (#8478).
@@ -1735,20 +1736,32 @@ function ChangesTreeContent({ mode, amended, runner, storageKey }: ChangesTreePr
                 {n.detail && n.detailIcon && <Icon name={n.detailIcon} size={14} className={styles.detailIcon} />}
                 {n.detail && <span className={styles.detail}>{n.detail}</span>}
                 {gitWorkbench && n.repository && n.key === `repo:${n.repository}` && (
-                  <IconButton
-                    className={styles.repositoryGraph}
-                    data-row-action
-                    icon="toolwindow-git"
-                    title="Show Git Log"
-                    size="small"
+                  <span
+                    className={styles.repositoryActions}
                     onMouseDown={(event) => event.stopPropagation()}
                     onPointerDown={(event) => event.stopPropagation()}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      if (n.repository) followSelection([n]);
-                    }}
+                    onClick={(event) => event.stopPropagation()}
                     onDoubleClick={(event) => event.stopPropagation()}
-                  />
+                  >
+                    {vcsKindOf(n.repository) === "git" && (
+                      <IconButton
+                        data-row-action
+                        icon="git-push"
+                        title="Push"
+                        action="vcs.pushCurrentBranch"
+                        actionArg={n.repository}
+                        size="small"
+                        disabled={remoteBusy}
+                      />
+                    )}
+                    <IconButton
+                      data-row-action
+                      icon="toolwindow-git"
+                      title="Show Git Log"
+                      size="small"
+                      onClick={() => followSelection([n])}
+                    />
+                  </span>
                 )}
                 {staging && <StageButton node={n} leadSelected={st.selected && st.lead} />}
               </span>
@@ -2156,7 +2169,8 @@ export function commitLabel(amend: boolean, problems: boolean, all = false, perf
 }
 
 /** Label of the Commit and Push button. */
-export const commitAndPushLabel = (amend: boolean) => (amend ? "Amend and Push…" : "Commit and Push…");
+export const commitAndPushLabel = (amend: boolean) =>
+  gitWorkbench ? (amend ? "Amend and Push" : "Commit and Push") : amend ? "Amend and Push…" : "Commit and Push…";
 
 /** The message and the Commit buttons of the Commit tool window. */
 function CommitPanel({ runner }: { runner: CommitRunner }) {

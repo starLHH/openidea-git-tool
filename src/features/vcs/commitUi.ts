@@ -4,8 +4,10 @@
  * Settings › Version Control › Commit). Also the push that follows Commit and Push….
  */
 import type { ActionContext } from "@/platform/actions";
+import { gitWorkbench } from "@/platform/gitWorkbench";
+import { tx, txTemplate } from "@/platform/i18n";
 import { workflowSettings, type GitSettingsValid } from "@/platform/workflowSettings";
-import { call, commands } from "@/platform/ipc";
+import { call, commands, nextRequestId } from "@/platform/ipc";
 import { isSameOrInside } from "@/platform/paths";
 import { projectSession } from "@/platform/projectSession";
 import { toolWindowService } from "@/workbench/contributions";
@@ -18,7 +20,7 @@ import { isProtectedBranch } from "./branches";
 import { stripSlash } from "./model";
 import { pushTargets, showPushDialog } from "./remoteUi";
 import { inspectPushTargets, selectedPushOperation } from "./pushInspection";
-import { runRemoteRound } from "./ops";
+import { errorMessage, notify, runRemoteRound } from "./ops";
 import type { CommittedRepository } from "./changeOps";
 import { listOf, relOf, useChangelists } from "./changelists";
 import { repoName, useVcs, vcsKindOf } from "./store";
@@ -131,11 +133,49 @@ export function pushDialogNeeded(
   return !git.pushDialogOnlyProtected || isProtectedBranch(target, git.protectedBranches);
 }
 
+export async function pushCurrentBranches(repositories: readonly { repo: string | null; id?: string }[]) {
+  const session = projectSession();
+  const targets = await Promise.all(
+    repositories.map(async ({ repo, id }) => {
+      try {
+        const target = await call(commands.vcsDefaultPushTarget(repo, null));
+        if (!target) throw new Error(tx("No push destination is configured"));
+        const { selection, setUpstream } = target;
+        if (!selection.branch) throw new Error(tx("Detached HEAD"));
+        if (session !== projectSession()) return null;
+        const inspected =
+          id === undefined ? undefined : await call(commands.vcsInspectPush(repo, nextRequestId(), selection, false));
+        if (inspected && inspected.localTip !== id) throw new Error(tx("The current branch changed before pushing"));
+        return {
+          repo,
+          detail: `${selection.branch} → ${selection.remote}/${selection.target}`,
+          op: selectedPushOperation(
+            { repo, selection },
+            { setUpstream, forceWithLease: false, tags: null, noVerify: false },
+            inspected,
+          ),
+        };
+      } catch (error) {
+        if (session === projectSession()) {
+          const name = repo ?? useVcs.getState().root;
+          const message = txTemplate(errorMessage(error));
+          notify({ level: "error", title: "Push failed", body: name ? `${repoName(name)}: ${message}` : message });
+        }
+        return null;
+      }
+    }),
+  );
+  if (session !== projectSession()) return;
+  const ready = targets.filter((target) => target !== null);
+  await runRemoteRound(ready, ready.length === 1 ? ready[0]?.detail : undefined);
+}
+
 /** Commit and Push checks the selected histories before skipping the Push dialog. */
 export async function pushAfterCommit(all: readonly CommittedRepository[]) {
   // A commit to another system is already on its server: only Git's commits are pushed.
   const committed = all.filter(({ repo }) => vcsKindOf(repo) === "git");
   if (!committed.length) return;
+  if (gitWorkbench) return pushCurrentBranches(committed);
   const git = workflowSettings().vcs.git;
   const review = () => showPushDialog({ selected: committed.map(({ repo }) => repo) });
   if (git.showPushDialog && !git.pushDialogOnlyProtected) return review();

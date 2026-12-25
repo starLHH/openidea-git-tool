@@ -5,6 +5,7 @@ import { executeAction, registerActions, useRunningActions, type Action } from "
 import { getContext } from "@/platform/context";
 import { loadSettings, useProject } from "@/platform/project";
 import { projectSession } from "@/platform/projectSession";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { call, commands } from "@/platform/ipc";
 import { workflowSettings } from "@/platform/workflowSettings";
 import { whileVcsEnabled } from "@/platform/gitEnabled";
@@ -97,7 +98,14 @@ import {
 import { openLocalHistory } from "./localHistoryKind";
 import { showSelectionHistory } from "./selectionHistoryKind";
 import { logPathRepository, openFoldersHistory, openLogTab, revealCommit, selectGitTab, useGitLog } from "./logStore";
-import { commitFromContext, isModalCommit, openCommit, pushAfterCommit, showLocalChanges } from "./commitUi";
+import {
+  commitFromContext,
+  isModalCommit,
+  openCommit,
+  pushAfterCommit,
+  pushCurrentBranches,
+  showLocalChanges,
+} from "./commitUi";
 import { errorMessage, gitRepos, runRemote, saveAll } from "./ops";
 import { showWorktreeComparison } from "./compareTool";
 import {
@@ -545,7 +553,7 @@ export function registerVcsActions(): () => void {
     },
     {
       id: "vcs.commitAndPush",
-      title: "Commit and Push…",
+      title: gitWorkbench ? "Commit and Push" : "Commit and Push…",
       category: "Git",
       icon: "git-push",
       when: VCS,
@@ -632,6 +640,18 @@ export function registerVcsActions(): () => void {
       icon: "git-pull",
       keywords: ["clone", "checkout", "git", "new project"],
       run: () => showCloneDialog(""),
+    },
+    {
+      id: "vcs.pushCurrentBranch",
+      title: "Push",
+      category: "Git",
+      icon: "git-push",
+      when: VCS,
+      enabled: ({ arg }) =>
+        gitWorkbench && typeof arg === "string" && gitRepos().includes(arg) && !useVcs.getState().remoteBusy,
+      run: async ({ arg }) => {
+        if (typeof arg === "string") await pushCurrentBranches([{ repo: arg }]);
+      },
     },
     {
       id: "vcs.push",

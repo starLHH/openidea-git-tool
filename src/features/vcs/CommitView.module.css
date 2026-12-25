@@ -126,7 +126,9 @@
   flex: none;
   color: var(--fg-subtle);
 }
-.repositoryGraph {
+.repositoryActions {
+  display: flex;
+  align-items: center;
   flex: none;
   margin-inline-start: auto;
 }

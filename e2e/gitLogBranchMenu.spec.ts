@@ -145,6 +145,79 @@ test("Git workbench scopes the editor log to the selected repository and hides i
   await expect(log.getByRole("button", { name: "Branch: topic", exact: true })).toBeVisible();
 });
 
+test("Git workbench pushes the chosen repository directly and pushes again after committing", async ({
+  workbench: page,
+}) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  await openGitLog(page, false);
+  await page.evaluate(async () => {
+    const linked = "/dev/acme-web";
+    const committedTip = "2".repeat(40);
+    const h = window.__ipc.handlers;
+    h.vcs_default_push_target = ({ repo }) => ({
+      selection: {
+        branch: repo === linked ? "release" : "main",
+        revision: null,
+        remote: repo === linked ? "fork" : "origin",
+        target: repo === linked ? "production" : "main",
+        specialRef: false,
+      },
+      setUpstream: false,
+    });
+    let committed = false;
+    h.vcs_config_get = () => "configured";
+    h.fs_read_text = () => "Current content\n";
+    h.vcs_file_at = () => "Previous content\n";
+    h.vcs_diff_entries = () => [{ mode: "100644", gitlink: null }];
+    h.vcs_diff_hunks = () => [];
+    h.vcs_commit = () => {
+      committed = true;
+      return committedTip;
+    };
+    h.vcs_inspect_push = () => ({
+      localTip: committed ? committedTip : "1".repeat(40),
+      remoteTip: null,
+      state: "ready",
+      remoteCommits: 0,
+      remoteChecked: false,
+    });
+    h.vcs_remote = () => null;
+    const uiModule = "/src/features/vcs/commitUi.ts";
+    const { openCommit } = await import(/* @vite-ignore */ uiModule);
+    await openCommit();
+  });
+  const panel = page.getByRole("region", { name: "Commit", exact: true });
+  const linked = panel
+    .getByRole("treeitem", { name: /acme-web/ })
+    .filter({ has: page.getByRole("button", { name: "Show Git Log" }) })
+    .first();
+  const push = linked.getByRole("button", { name: "Push", exact: true });
+  const target = {
+    repo: "/dev/acme-web",
+    op: {
+      op: "pushSelected",
+      selection: { branch: "release", remote: "fork", target: "production" },
+      force_with_lease: false,
+    },
+  };
+  await push.press("Enter");
+  await expect.poll(() => ipcCalls(page, "vcs_remote")).toMatchObject([target]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.getByRole("option", { name: /Linked repository commit/ })).toHaveCount(0);
+  await expect.poll(() => ipcCalls(page, "vcs_commit")).toHaveLength(0);
+
+  await linked.click();
+  await panel.getByRole("textbox", { name: "Commit message" }).fill("Publish release");
+  await panel.getByRole("button", { name: "Commit and Push", exact: true }).click();
+  await expect
+    .poll(() => ipcCalls(page, "vcs_commit"))
+    .toMatchObject([{ repo: "/dev/acme-web", message: "Publish release" }]);
+  await expect
+    .poll(() => ipcCalls(page, "vcs_remote"))
+    .toMatchObject([target, { ...target, op: { ...target.op, inspected: { localTip: "2".repeat(40) } } }]);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
 test("New Branch on a commit with several branches suggests no name and keeps the selected commit", async ({
   workbench: page,
 }) => {
