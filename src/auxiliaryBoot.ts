@@ -33,16 +33,19 @@ export async function bootAuxiliaryWindow(aux: { kind: AuxKind; parent: string }
       return;
     }
     case "deployment": {
+      if (import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1") return;
       const { bootDeploymentWindow } = await import("./deploymentWindowBoot");
       mountWindowRoot(bootDeploymentWindow(aux.parent));
       return;
     }
     case "new-project": {
+      if (import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1") return;
       const { bootNewProjectWindow } = await import("./newProjectWindowBoot");
       mountWindowRoot(bootNewProjectWindow(aux.parent));
       return;
     }
     case "connect": {
+      if (import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1") return;
       const { bootConnectWindow } = await import("./connectWindowBoot");
       mountWindowRoot(bootConnectWindow(aux.parent));
       return;

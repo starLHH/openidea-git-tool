@@ -39,7 +39,7 @@ export async function initializeWorkbenchWindow(options: { phone?: boolean } = {
   }
   // Order matters: features (e.g. the terminal) install capture-phase key handlers
   // that must run before the global dispatcher.
-  if (options.phone) {
+  if (import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1" && options.phone) {
     const { activatePhoneFeatures } = await import("./features/phone");
     setDeferredFeatures(activatePhoneFeatures().start);
     installKeyboardDispatcher();

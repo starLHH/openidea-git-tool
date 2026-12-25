@@ -33,9 +33,8 @@ pub mod window_group;
 pub mod workspace;
 pub mod wsl;
 
-use crate::mobile;
-use crate::remote_dev;
-use crate::remote_iroh;
+#[cfg(not(feature = "git-workbench-portable"))]
+use crate::{mobile, remote_dev, remote_iroh};
 use ide_host::catalogue::{Command, Placement, TrustClass};
 use std::sync::LazyLock;
 
@@ -188,6 +187,7 @@ macro_rules! command_paths {
 pub(crate) use command_paths;
 
 /// Every command, sorted by name: the commands in the bindings, and each command's declaration.
+#[cfg(not(feature = "git-workbench-portable"))]
 fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
     let (commands, declarations) = command_paths!(@go []
         desktop account;
@@ -223,6 +223,43 @@ fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
     (commands, declarations.to_vec())
 }
 
+#[cfg(feature = "git-workbench-portable")]
+fn catalogue() -> (tauri_specta::Commands<tauri::Wry>, Vec<Command>) {
+    let (commands, declarations) = command_paths!(@go []
+        desktop app;
+        desktop caches;
+        desktop clipboard;
+        desktop file_dialog;
+        desktop fonts;
+        desktop fs;
+        desktop hotkeys;
+        desktop http;
+        desktop input_method;
+        desktop notification;
+        desktop ssh;
+        desktop vcs;
+        desktop window;
+        desktop window_drag;
+        desktop window_group;
+        desktop wsl;
+        domain __domain_bytes bytes;
+        domain __domain_doc doc;
+        domain __domain_doc_commands doc_commands;
+        domain __domain_fs fs;
+        domain __domain_history history;
+        domain __domain_nav nav;
+        domain __domain_project project;
+        domain __domain_refactor refactor;
+        domain __domain_search search;
+        domain __domain_search_commands search_commands;
+        domain __domain_syntax syntax;
+        domain __domain_vcs vcs;
+        domain __domain_vcs_commands vcs_commands;
+        raw [fonts::user_font_data]
+    );
+    (commands, declarations.to_vec())
+}
+
 pub fn builder() -> tauri_specta::Builder<tauri::Wry> {
     tauri_specta::Builder::<tauri::Wry>::new().commands(catalogue().0)
 }
@@ -245,7 +282,7 @@ pub fn routed() -> Vec<&'static str> {
     declarations().iter().filter(|c| c.placement == Placement::ProjectHost).map(|c| c.name).collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(feature = "git-workbench-portable")))]
 mod tests {
     /// A domain missing from `catalogue()` would run on this machine in a remote window.
     #[test]

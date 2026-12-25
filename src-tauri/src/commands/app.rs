@@ -270,10 +270,10 @@ fn settings_set_now(
 ) -> IdeResult<Settings> {
     let applied = ide_host::ops::project::set_settings(&state.host, window, scope, key, value)?;
     ide_host::ops::project::apply_setting(&state.host, window, key);
-    if key == "toolDownloads" || key.starts_with("toolDownloads.") {
+    if !ide_host::git_workbench() && (key == "toolDownloads" || key.starts_with("toolDownloads.")) {
         state.plugins.set_downloads(state.host.global_settings.effective().tool_downloads);
     }
-    if key == "debugger" || key == "debugger.builtInServerPort" {
+    if !ide_host::git_workbench() && (key == "debugger" || key == "debugger.builtInServerPort") {
         let port = state.host.global_settings.effective().debugger.built_in_server_port;
         state.built_in_server.apply(state.app.clone(), state.host.clone(), port);
     }

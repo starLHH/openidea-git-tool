@@ -35,18 +35,22 @@ export function activate(): () => void {
     registerOverlay({ id: "app.about", component: AboutOverlay }),
     registerOverlay({ id: "app.keymapReference", component: KeymapReferenceOverlay }),
     registerOverlay({ id: "app.invalidateCaches", component: InvalidateCachesOverlay }),
-    registerOverlay({ id: "app.newProject", component: NewProjectOverlay }),
-    registerOverlay({ id: "app.newModule", component: NewModuleOverlay }),
-    registerMenuGroup({
-      id: "app.newModule",
-      menus: ["new"],
-      order: -100,
-      items: (_menu, ctx) =>
-        // Under New the row is just "Module…", as in IDEA; the action keeps its full title elsewhere.
-        useProject.getState().project
-          ? [{ kind: "action", action: "project.newModule", arg: ctx.paths[0], label: "Module…" }]
-          : [],
-    }),
+    ...(import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1"
+      ? []
+      : [
+          registerOverlay({ id: "app.newProject", component: NewProjectOverlay }),
+          registerOverlay({ id: "app.newModule", component: NewModuleOverlay }),
+          registerMenuGroup({
+            id: "app.newModule",
+            menus: ["new"],
+            order: -100,
+            items: (_menu, ctx) =>
+              // Under New the row is just "Module…", as in IDEA; the action keeps its full title elsewhere.
+              useProject.getState().project
+                ? [{ kind: "action", action: "project.newModule", arg: ctx.paths[0], label: "Module…" }]
+                : [],
+          }),
+        ]),
     registerOverlay({ id: "app.termination", component: TerminationOverlay }),
     registerStatusItem({
       id: "app.lightEdit",
@@ -56,8 +60,9 @@ export function activate(): () => void {
       lightEdit: true,
     }),
     registerLocalizedActions(projectActions),
-    registerLocalizedActions(settingsSyncActions),
-    installAutoSync(),
+    ...(import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1"
+      ? []
+      : [registerLocalizedActions(settingsSyncActions), installAutoSync()]),
     registerPowerSaveBanner(),
     registerInvalidateCachesActions(),
     installMenuBridge(),

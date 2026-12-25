@@ -105,17 +105,19 @@ pub fn run() {
     ide_workspace::process::mark_start();
     #[cfg(windows)]
     windows_error_mode::quiet_error_dialogs();
-    if std::env::args().nth(1).as_deref() == Some(ide_mcp::SWARM_STDIO_FLAG) {
+    if !ide_host::git_workbench() && std::env::args().nth(1).as_deref() == Some(ide_mcp::SWARM_STDIO_FLAG) {
         std::process::exit(ide_mcp::stdio::run_swarm());
     }
     let context = tauri::generate_context!();
     #[cfg(debug_assertions)]
     let context = if cfg!(feature = "git-workbench-portable") { context } else { dev::configure(context) };
-    if let Some(project) = ide_mcp::stdio_request(&std::env::args().collect::<Vec<_>>()) {
+    if !ide_host::git_workbench()
+        && let Some(project) = ide_mcp::stdio_request(&std::env::args().collect::<Vec<_>>())
+    {
         let app_data = ide_host::data_dirs::data_dir(&context.config().identifier).unwrap_or_default();
         std::process::exit(ide_mcp::stdio::run(&ide_mcp::discovery_path(&app_data), project));
     }
-    if std::env::args().skip(1).any(|a| a == "--scheduler") {
+    if !ide_host::git_workbench() && std::env::args().skip(1).any(|a| a == "--scheduler") {
         std::process::exit(run_headless_scheduler(&context.config().identifier));
     }
     // The `openidea` command: answer and exit, no UI.
@@ -147,7 +149,7 @@ pub fn run() {
     }
 
     let builder = specta_builder();
-    #[cfg(debug_assertions)]
+    #[cfg(all(debug_assertions, not(feature = "git-workbench-portable")))]
     export_bindings(&builder);
 
     let app = tauri::Builder::default().manage(WindowsState::default());
@@ -190,6 +192,7 @@ pub fn run() {
         // Inert until an endpoint is configured (see `commands::window::app_check_update`).
         .plugin(tauri_plugin_updater::Builder::new().build());
     // Files of plugins' web views, for their sandboxed frames.
+    #[cfg(not(feature = "git-workbench-portable"))]
     let app = app.register_asynchronous_uri_scheme_protocol(plugin_web::SCHEME, plugin_web::handle);
     // E2E automation bridge (Tauri MCP), debug builds only, localhost only.
     #[cfg(debug_assertions)]

@@ -18,6 +18,6 @@ pnpm install --frozen-lockfile
 node scripts/git-workbench.ts build
 ```
 
-打开 `target/git-workbench/OpenIDEA-Git.exe`。旁边的 `openidea.properties` 把配置、数据及日志放进同目录下的 `data` 文件夹。构建脚本在支持的 NTFS 卷上使用 Windows 的 LZX 压缩，以降低便携版的磁盘占用。
+打开 `target/git-workbench/OpenIDEA-Git-Slim.exe`。旁边的 `openidea.properties` 把配置、数据及日志放进同目录下的 `data` 文件夹。构建使用面向体积的 Release 配置，只注册 Git、文件、编辑、搜索及界面所需的后端命令，并省去 Wasm 插件编译器。构建脚本在支持的 NTFS 卷上使用 Windows 的 LZX 压缩，以降低便携版的磁盘占用。
 
 开发时可以运行 `node scripts/git-workbench.ts dev`。

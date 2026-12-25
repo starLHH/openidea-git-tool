@@ -13,15 +13,15 @@ const args =
     ? ["dev", "--config", "src-tauri/tauri.dev.conf.json"]
     : [
         "build",
-        "--debug",
         "--no-bundle",
         "--features",
         "git-workbench-portable",
         "--config",
         "src-tauri/tauri.git-workbench.conf.json",
         "--",
-        "--config",
-        "profile.dev.package.openidea.opt-level='s'",
+        "--no-default-features",
+        "--profile",
+        "git-workbench-size",
       ];
 const result = spawnSync(process.execPath, [tauri, ...args, ...process.argv.slice(3)], {
   cwd: worktreeRoot,
@@ -38,8 +38,8 @@ if (result.status !== 0) process.exit(result.status ?? 1);
 if (command === "build") {
   const output = join(worktreeRoot, "target", "git-workbench");
   mkdirSync(output, { recursive: true });
-  const executable = join(output, "OpenIDEA-Git.exe");
-  copyFileSync(join(worktreeRoot, "target", "debug", "openidea.exe"), executable);
+  const executable = join(output, "OpenIDEA-Git-Slim.exe");
+  copyFileSync(join(worktreeRoot, "target", "git-workbench-size", "openidea.exe"), executable);
   spawnSync("compact.exe", ["/c", "/exe:lzx", "/q", executable], { stdio: "inherit", windowsHide: true });
   const properties = join(output, "openidea.properties");
   if (!existsSync(properties)) {

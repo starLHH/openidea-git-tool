@@ -988,13 +988,20 @@ impl PluginEngine {
         self.compile_bytes(&bytes).map_err(|e| format!("{}: {e}", wasm.display()))
     }
 
+    #[cfg(feature = "wasm-compiler")]
     pub fn compile_bytes(&self, bytes: &[u8]) -> Result<Component, String> {
         Component::new(&self.engine, bytes).map_err(|e| format!("not a valid plugin component: {e}"))
+    }
+
+    #[cfg(not(feature = "wasm-compiler"))]
+    pub fn compile_bytes(&self, _bytes: &[u8]) -> Result<Component, String> {
+        Err("Wasm plugin compilation is disabled in this build".into())
     }
 
     /// Compiles `wasm`, or loads it precompiled from `cache_dir`: the key is the module's hash plus the engine's compatibility hash,
     /// so an engine upgrade simply misses and recompiles. Cache failures only
     /// cost the compilation.
+    #[cfg(feature = "wasm-compiler")]
     pub fn compile_cached(&self, wasm: &Path, cache_dir: &Path) -> Result<Component, String> {
         let bytes = std::fs::read(wasm).map_err(|e| format!("{}: {e}", wasm.display()))?;
         let file = cache_dir.join(format!("{}.cwasm", self.cache_key(&bytes)));
@@ -1018,8 +1025,14 @@ impl PluginEngine {
         Ok(component)
     }
 
+    #[cfg(not(feature = "wasm-compiler"))]
+    pub fn compile_cached(&self, _wasm: &Path, _cache_dir: &Path) -> Result<Component, String> {
+        Err("Wasm plugin compilation is disabled in this build".into())
+    }
+
     /// Fills the cache for `wasm` if needed (background warm-up). Returns the
     /// cache file name, to keep it when pruning.
+    #[cfg(feature = "wasm-compiler")]
     pub fn precompile(&self, wasm: &Path, cache_dir: &Path) -> Result<String, String> {
         let bytes = std::fs::read(wasm).map_err(|e| format!("{}: {e}", wasm.display()))?;
         let name = format!("{}.cwasm", self.cache_key(&bytes));
@@ -1031,6 +1044,12 @@ impl PluginEngine {
         Ok(name)
     }
 
+    #[cfg(not(feature = "wasm-compiler"))]
+    pub fn precompile(&self, _wasm: &Path, _cache_dir: &Path) -> Result<String, String> {
+        Err("Wasm plugin compilation is disabled in this build".into())
+    }
+
+    #[cfg(feature = "wasm-compiler")]
     fn cache_key(&self, bytes: &[u8]) -> String {
         use std::hash::{Hash, Hasher};
         let mut engine = std::collections::hash_map::DefaultHasher::new();
@@ -1126,6 +1145,7 @@ pub fn check_api(built_for: &semver::Version, host: &semver::Version) -> Result<
     })
 }
 
+#[cfg(feature = "wasm-compiler")]
 fn store_precompiled(component: &Component, file: &Path) {
     let Ok(bytes) = component.serialize() else { return };
     if let Some(dir) = file.parent() {

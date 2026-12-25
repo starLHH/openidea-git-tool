@@ -222,23 +222,27 @@ const desktop = (run: () => Promise<void>) => () => {
 
 export function projectActions(): Action[] {
   return [
-    {
-      id: "project.newModule",
-      title: "New Module…",
-      category: "Project",
-      icon: "module",
-      when: "projectOpen",
-      keywords: ["create module", "submodule"],
-      run: ({ arg }) => showNewModule(arg),
-    },
-    {
-      id: "file.newProject",
-      title: "New Project…",
-      category: "File",
-      icon: "folder-open",
-      keywords: ["create project", "empty project", "git init"],
-      run: desktop(async () => showNewProject()),
-    },
+    ...(import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1"
+      ? []
+      : ([
+          {
+            id: "project.newModule",
+            title: "New Module…",
+            category: "Project",
+            icon: "module",
+            when: "projectOpen",
+            keywords: ["create module", "submodule"],
+            run: ({ arg }) => showNewModule(arg),
+          },
+          {
+            id: "file.newProject",
+            title: "New Project…",
+            category: "File",
+            icon: "folder-open",
+            keywords: ["create project", "empty project", "git init"],
+            run: desktop(async () => showNewProject()),
+          },
+        ] satisfies Action[])),
     {
       id: "file.renameProject",
       title: "Rename Project…",

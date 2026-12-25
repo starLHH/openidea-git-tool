@@ -159,6 +159,10 @@ fn schedule_remote_sync(app: &AppHandle) {
 /// Creates the host over `<app-data>/plugins` and loads installed plugins in
 /// the background (no Wasm is instantiated until an activation event).
 pub fn create_host(app: &AppHandle, data_dir: &Path, project_host: &Arc<ide_host::Host>) -> IdeResult<Arc<PluginHost>> {
+    if ide_host::git_workbench() {
+        let sink = Arc::new(|_: Option<&str>, _: PluginEvent| {});
+        return Ok(Arc::new(PluginHost::new(data_dir.join("plugins"), sink, Limits::default())?));
+    }
     let projects = Arc::downgrade(project_host);
     let app = app.clone();
     let sink = move |client: Option<&str>, event: PluginEvent| {

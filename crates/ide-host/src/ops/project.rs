@@ -212,10 +212,12 @@ pub fn settings_removed_theme(host: &Host, window: &str) -> Option<String> {
 /// What a changed setting `key` starts or stops right away. Both `settings_set` commands (this
 /// crate's and the desktop's) call it after writing the value.
 pub fn apply_setting(host: &Arc<Host>, window: &str, key: &str) {
-    if key == "mcpServer" || key.starts_with("mcpServer.") {
+    if !crate::git_workbench() && (key == "mcpServer" || key.starts_with("mcpServer.")) {
         host.mcp.apply(host);
     }
-    if key == "agents" || key == "agents.automations" || key.starts_with("agents.automations.") {
+    if !crate::git_workbench()
+        && (key == "agents" || key == "agents.automations" || key.starts_with("agents.automations."))
+    {
         let h = host.clone();
         host.runtime.spawn_blocking(move || {
             h.automations.sync_boot_service(&h);

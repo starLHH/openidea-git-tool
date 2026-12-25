@@ -437,7 +437,7 @@ type PathVar = Arc<dyn Fn() -> Option<OsString> + Send + Sync>;
 
 pub struct PluginHost {
     project_policy: RwLock<ProjectPolicy>,
-    engine: PluginEngine,
+    engine: Option<PluginEngine>,
     plugins_dir: PathBuf,
     // A remote mirror borrows the desktop secret store only for explicit plugin operations.
     owns_secrets: bool,
@@ -544,7 +544,9 @@ impl PluginHost {
     /// Creates the host; call [`load_all`](Self::load_all) to load installed plugins.
     pub fn new(plugins_dir: PathBuf, sink: Arc<dyn PluginEventSink>, limits: Limits) -> IdeResult<Self> {
         std::fs::create_dir_all(&plugins_dir)?;
-        install::recover(&plugins_dir);
+        if !crate::git_workbench() {
+            install::recover(&plugins_dir);
+        }
         let state = std::fs::read_to_string(plugins_dir.join(STATE_FILE))
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
@@ -636,7 +638,7 @@ impl PluginHost {
             remote_projects: Mutex::default(),
             tracked_projects: Mutex::default(),
             project_policy: RwLock::new(Arc::new(|_| false)),
-            engine: PluginEngine::new().map_err(IdeError::internal)?,
+            engine: if crate::git_workbench() { None } else { Some(PluginEngine::new().map_err(IdeError::internal)?) },
             ledger,
             plugins_dir,
             owns_secrets: true,
@@ -678,6 +680,13 @@ impl PluginHost {
         host.refresh_pins(&host.ledger.lock());
         host.shared.net_requests.set_wake(host.event_wake());
         Ok(host)
+    }
+
+    fn engine(&self) -> IdeResult<&PluginEngine> {
+        if crate::git_workbench() {
+            return Err(IdeError::unavailable("Plugin runtime is disabled"));
+        }
+        self.engine.as_ref().ok_or_else(|| IdeError::unavailable("Plugin runtime is disabled"))
     }
 
     pub fn plugins_dir(&self) -> &Path {
@@ -813,6 +822,7 @@ impl PluginHost {
     /// uninstall), compiled components and indexed contributions alike. Slow;
     /// call it on a background thread after start-up.
     pub fn warm_component_cache(&self) {
+        let Ok(engine) = self.engine() else { return };
         let digests: Vec<Arc<str>> = self.plugins.read().values().filter_map(|p| p.pkg.digest.clone()).collect();
         self.index.prune(digests.iter().map(|d| &**d));
         let cache = self.component_cache();
@@ -825,7 +835,7 @@ impl PluginHost {
             .collect();
         let mut keep = BTreeSet::new();
         for file in wasm {
-            match self.engine.precompile(&file, &cache) {
+            match engine.precompile(&file, &cache) {
                 Ok(name) => {
                     keep.insert(name);
                 }
@@ -3766,9 +3776,10 @@ impl PluginHost {
                 )));
             }
             // Precompiled on the way: the installed copy has the same bytes.
+            let engine = self.engine()?;
             let component =
-                self.engine.compile_cached(&src.join(wasm), &self.component_cache()).map_err(IdeError::invalid)?;
-            self.engine.check_component(&component).map_err(IdeError::invalid)?;
+                engine.compile_cached(&src.join(wasm), &self.component_cache()).map_err(IdeError::invalid)?;
+            engine.check_component(&component).map_err(IdeError::invalid)?;
         }
         Ok((pkg, set))
     }
@@ -4085,6 +4096,7 @@ impl PluginHost {
             let Some(wasm) = plugin.manifest().wasm.clone() else {
                 return Err(IdeError::unavailable(format!("plugin {:?} has no code", plugin.id())));
             };
+            let engine = self.engine()?;
             let started = Instant::now();
             let granted = plugin.meta.lock().granted.clone();
             let api: Arc<dyn HostApi> =
@@ -4097,10 +4109,9 @@ impl PluginHost {
                 host: api,
                 limits: self.limits,
             };
-            let instance = self
-                .engine
+            let instance = engine
                 .compile_cached(&plugin.dir().join(wasm), &self.component_cache())
-                .and_then(|component| Runtime::instantiate(&self.engine, &component, setup));
+                .and_then(|component| Runtime::instantiate(engine, &component, setup));
             let mut rt = match instance {
                 Ok(rt) => rt,
                 Err(e) => {
@@ -5311,9 +5322,10 @@ mod tests {
         let plugin = host.get("misbehave").unwrap();
         let wasm = plugin.manifest().wasm.as_deref().unwrap();
         let api: Arc<dyn HostApi> = Arc::new(api::PluginApi { pkg: plugin.pkg.clone(), shared: host.shared.clone() });
-        let component = host.engine.compile_cached(&plugin.dir().join(wasm), &host.component_cache()).unwrap();
+        let engine = host.engine().unwrap();
+        let component = engine.compile_cached(&plugin.dir().join(wasm), &host.component_cache()).unwrap();
         let mut rt = Runtime::instantiate(
-            &host.engine,
+            engine,
             &component,
             RuntimeSetup {
                 plugin_id: plugin.id().to_owned(),

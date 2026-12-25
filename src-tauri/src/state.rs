@@ -137,15 +137,19 @@ impl AppState {
             project_environment: false,
         })
         .with_local_desktop()
-        .with_local_database_tunnels()
-        .with_subversion(true)
-        .with_vcs_provider(ide_host::ops::vcs::p4::provider())
-        .with_global_sink(global_sink.clone())
-        .shared();
+        .with_global_sink(global_sink.clone());
+        #[cfg(not(feature = "git-workbench-portable"))]
+        let host = host
+            .with_local_database_tunnels()
+            .with_subversion(true)
+            .with_vcs_provider(ide_host::ops::vcs::p4::provider());
+        let host = host.shared();
         let announce = global_sink.clone();
         host.set_background_projects_observer(Arc::new(move || announce.emit(IdeEvent::McpBackgroundProjectsChanged)));
         host.start_background_sweeper();
-        host.automations.start(&host);
+        if !ide_host::git_workbench() {
+            host.automations.start(&host);
+        }
         let askpass = start_askpass(&app);
         if let Some(server) = &askpass {
             // An encrypted SSH key's passphrase is asked for in the same dialog as `ssh`'s.
