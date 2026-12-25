@@ -201,6 +201,7 @@ export function LogView({ hideBranchesPanel = false }: { hideBranchesPanel?: boo
   const selection = useGitLog((s) => s.selection);
   const root = useVcs((s) => s.root);
   const repo = useLogRepositories();
+  const selectedRepository = useVcs((s) => s.repo ?? s.roots[0]);
   const readOnly = useReadOnlyLog();
   const shallowRepo = useVcs((s) => (repo.length === 1 && s.heads[repo[0]!]?.shallow ? repo[0] : undefined));
   const unavailableRoots = useVcs((s) => s.unavailableRoots);
@@ -349,8 +350,8 @@ export function LogView({ hideBranchesPanel = false }: { hideBranchesPanel?: boo
     lastRefs.current = null;
     allRefs.current = null;
     const previous = previousRepository.current;
-    previousRepository.current = repo[0];
-    if (gitWorkbench && (scope ?? shown) === "log" && previous && previous !== repo[0]) {
+    previousRepository.current = selectedRepository;
+    if (gitWorkbench && (scope ?? shown) === "log" && previous && previous !== selectedRepository) {
       useGitLog.setState({ filters: emptyFilters(), commits: [], selection: [], branchScope: null });
     }
     if (!scope || scope === useGitLog.getState().shownLog) initLogBranchFilter();
@@ -359,7 +360,7 @@ export function LogView({ hideBranchesPanel = false }: { hideBranchesPanel?: boo
       void reloadLog({ preserve: !gitWorkbench && state.commits.length > 0 }, scope ?? undefined);
     mounted.current = true;
     if (!readOnly) void loadBranches(false).catch(() => undefined);
-  }, [root, repo, readOnly, scope, shown]);
+  }, [root, repo, selectedRepository, readOnly, scope, shown]);
 
   // Once the repository's branches are known, settle the branch filter (the
   // remembered refs, else the current branch) and load the log with it.

@@ -5,20 +5,26 @@ import { LogIdContext } from "../logContext";
 import { useGitLog } from "../logStore";
 import { useVcs } from "../store";
 
-export function useLogRepositories() {
+export function useLogRepositories(allProjectRepos = false) {
   const scope = useContext(LogIdContext);
   const id = useGitLog((s) => scope ?? s.shownLog);
   const tab = useGitLog((s) => s.logTabs.find((t) => t.id === id));
+  const targets = useGitLog((s) => s.filters.branchTargets);
   const roots = useVcs((s) => s.roots);
   const selected = useVcs((s) => s.repo ?? s.roots[0]);
   const repo = tab?.repo;
   const repositories = tab?.repositories;
+  const selectedTargets = targets?.some((target) => target.repo)
+    ? roots.filter((root) => targets.some((target) => target.repo === root))
+    : [];
   const actual = repositories?.length
     ? repositories
     : repo
       ? [repo]
-      : gitWorkbench && id === "log" && selected
-        ? [selected]
+      : gitWorkbench && id === "log" && !allProjectRepos && selected
+        ? selectedTargets.length
+          ? selectedTargets
+          : [selected]
         : roots;
   const key = actual.join("\0");
   // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -1139,7 +1139,11 @@ function logRepositoryScope(state: LogState) {
     return { repositories: [], ownerRoots: [] };
   }
   const projectRepo = currentRepoRoot();
-  const pinned = import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1" && state.shownLog === "log" && projectRepo;
+  const pinned =
+    import.meta.env.VITE_OPENIDEA_GIT_WORKBENCH === "1" &&
+    state.shownLog === "log" &&
+    !f.branchTargets?.some((target) => target.repo) &&
+    projectRepo;
   const projectRoots = pinned ? [pinned] : registeredRoots.length ? registeredRoots : projectRepo ? [projectRepo] : [];
   const ownerRoots = tabRoots.length ? tabRoots : projectRoots;
   // A Paths filter can outlive a removed worktree. Intersect it with the live roots

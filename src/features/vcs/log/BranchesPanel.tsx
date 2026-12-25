@@ -150,7 +150,7 @@ export function BranchesPanel() {
   const logGeneration = useGitLog((s) => s.generation);
   const selectedBranches = useVcs((s) => s.branches);
   const observations = useVcs((s) => s.unfetched);
-  const logRepositories = useLogRepositories();
+  const logRepositories = useLogRepositories(true);
   const branchRoots = useVcs((s) => s.branchRoots);
   const projectRoots = useVcs((s) => s.roots);
   const availableRepositories = useMemo(
@@ -177,7 +177,8 @@ export function BranchesPanel() {
   const repoHasTags = useVcs((s) => s.repoHasTags);
   const [allBranches, setAllBranches] = useState<Record<string, Branch[]>>({});
   const [allTags, setAllTags] = useState<Record<string, string[]>>({});
-  const [grouped, setGrouped] = useState(loadGrouped);
+  const [savedGrouping, setGrouped] = useState(loadGrouped);
+  const grouped = gitWorkbench || savedGrouping;
   const toggleGrouped = () => {
     setGrouped(!grouped);
     try {
@@ -293,6 +294,7 @@ export function BranchesPanel() {
     return {
       repositories: lines || allUnavailable || (!repositories.length && availableRepositories.length) ? [] : list,
       grouped,
+      repositoryFirst: gitWorkbench,
       groupByDirectory,
       current: currentRepository,
     };
@@ -362,7 +364,14 @@ export function BranchesPanel() {
     const collapsed = loadCollapsedKeys(root);
     return new Set(defaultExpanded.filter((k) => !collapsed.has(k)));
   };
-  const treeId = JSON.stringify([root, branchesLoaded, grouped, groupByDirectory, repositories]);
+  const treeId = JSON.stringify([
+    root,
+    branchesLoaded,
+    grouped,
+    groupByDirectory,
+    repositories,
+    gitWorkbench ? defaultExpanded : undefined,
+  ]);
   const [shownTree, setShownTree] = useState(treeId);
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(initialExpanded);
   if (shownTree !== treeId) {
@@ -532,7 +541,19 @@ export function BranchesPanel() {
       return named.length ? named : [...refRows.keys()];
     };
     return filterBranches.flatMap((b) => {
-      if (b === "HEAD") return ["head"];
+      if (b === "HEAD") {
+        if (!gitWorkbench) return ["head"];
+        const targets = branchTargets?.filter((target) => target.ref === "HEAD");
+        return refs
+          .filter(
+            (ref) =>
+              ref.kind === "head" &&
+              (targets?.length
+                ? targets.some((target) => !target.repo || target.repo === ref.repo)
+                : ref.repo === currentRepository),
+          )
+          .map((ref) => ref.key);
+      }
       if (repositories.length < 2 || merged) {
         const keys = [...new Set(queried(b).flatMap((repo) => keyIn(repo, b) ?? []))];
         return keys.length ? keys : [`b:${b}`];
@@ -546,7 +567,7 @@ export function BranchesPanel() {
         )
         .map((repo) => keyIn(repo, b) ?? `${repo}:b:${b}`);
     });
-  }, [filterBranches, branchTargets, repositories, merged, refRows, refs]);
+  }, [filterBranches, branchTargets, repositories, currentRepository, merged, refRows, refs]);
   const filterKey = filterKeys.join("\n");
   // A new Branch filter can resolve to exactly the same rows (dev and refs/heads/dev).
   // Keep a manual selection only until either the filter or its highlighted rows change.
@@ -657,7 +678,7 @@ export function BranchesPanel() {
             <FetchButton />
           </>
         )}
-        {availableRepositories.length > 1 && (
+        {!gitWorkbench && availableRepositories.length > 1 && (
           <IconButton
             icon="module"
             title="Group by Repository"

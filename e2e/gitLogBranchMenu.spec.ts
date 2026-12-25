@@ -257,6 +257,43 @@ test("Git workbench updates all Git repositories from the branch toolbar without
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("Git workbench groups the Git log branches under their own repository", async ({ workbench: page }, testInfo) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  await openGitLog(page, false);
+  await page.evaluate(async () => {
+    localStorage.setItem("openidea.vcs.branchesPane.groupByRepository", "false");
+    const contributions = "/src/workbench/contributions.ts";
+    const { toolWindowService } = await import(/* @vite-ignore */ contributions);
+    toolWindowService().show("git");
+  });
+  const git = page.getByRole("region", { name: "Git", exact: true });
+  const tree = git.getByRole("tree", { name: "Branches", exact: true });
+  const items = tree.getByRole("treeitem");
+  const names = () =>
+    items.evaluateAll((rows) => rows.map((row) => [row.getAttribute("aria-level"), row.textContent?.trim()]));
+  await expect.poll(names).toEqual([
+    ["1", "acme-api"],
+    ["2", "HEAD (Current Branch)"],
+    ["2", "Remote"],
+    ["3", "origin"],
+    ["4", "other"],
+    ["1", "acme-web"],
+    ["2", "HEAD (Current Branch)"],
+    ["2", "Local"],
+    ["3", "releasecurrent"],
+    ["3", "topic"],
+    ["2", "Remote"],
+    ["3", "origin"],
+    ["4", "dev"],
+  ]);
+  await expect(page.getByRole("button", { name: "Group by Repository", exact: true })).toHaveCount(0);
+  await tree.screenshot({ path: testInfo.outputPath("branches-by-repository.png") });
+  await tree.getByRole("treeitem", { name: "release current", exact: true }).dblclick();
+  await expect(git.getByRole("option", { name: /Linked repository commit/ })).toBeVisible();
+  await expect(git.getByRole("option", { name: /Primary repository commit/ })).toHaveCount(0);
+  await expect(tree.getByRole("treeitem", { name: "acme-api", exact: true })).toBeVisible();
+});
+
 test("Git workbench rolls back only the selected untracked file", async ({ workbench: page }) => {
   test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
   await openGitLog(page, false);

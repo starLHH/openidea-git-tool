@@ -142,19 +142,21 @@ export function buildBranchTree(
   return out;
 }
 
+function scopeBranchNodes(nodes: BranchTreeNode[], repo: string): BranchTreeNode[] {
+  return nodes.map((n) => ({
+    ...n,
+    repo,
+    key: n.key === "g:tags" ? `g:tags:${repo}` : `${repo}:${n.key}`,
+    children: n.children && scopeBranchNodes(n.children, repo),
+  }));
+}
+
 /** Local / remote / tag groups contain a subtree for each registered repository. */
 export function buildRepositoryBranchTree(
   repositories: readonly { root: string; name: string; branches: Branch[]; tags: string[]; hasTags?: boolean }[],
   favoritesOf: (root: string) => readonly string[] | null,
   groupByDirectory = true,
 ): BranchTreeNode[] {
-  const scope = (nodes: BranchTreeNode[], repo: string): BranchTreeNode[] =>
-    nodes.map((n) => ({
-      ...n,
-      repo,
-      key: `${repo}:${n.key}`,
-      children: n.children && scope(n.children, repo),
-    }));
   const trees = repositories.map((r) => ({
     ...r,
     nodes: buildBranchTree(r.branches, favoritesOf(r.root), r.tags, groupByDirectory, r.hasTags),
@@ -180,7 +182,7 @@ export function buildRepositoryBranchTree(
             kind: "repository",
             ref: null,
             repo: r.root,
-            children: scope(r.nodes.find((n) => n.key === key)?.children ?? [], r.root),
+            children: scopeBranchNodes(r.nodes.find((n) => n.key === key)?.children ?? [], r.root),
           },
         })),
         `${key}:dir:`,
@@ -266,6 +268,7 @@ export interface LogTreeInput {
     favorites: readonly string[] | null;
   }[];
   grouped: boolean;
+  repositoryFirst?: boolean;
   groupByDirectory?: boolean;
   current: string | null;
 }
@@ -273,10 +276,24 @@ export interface LogTreeInput {
 export function buildLogTree({
   repositories,
   grouped,
+  repositoryFirst,
   groupByDirectory = true,
   current,
 }: LogTreeInput): BranchTreeNode[] {
   if (!repositories.length) return [];
+  if (repositoryFirst) {
+    return repositories.map((repo) => ({
+      key: `repo:${repo.root}`,
+      label: repo.name,
+      repo: repo.root,
+      kind: "repository",
+      ref: null,
+      children: scopeBranchNodes(
+        buildBranchTree(repo.branches, repo.favorites, repo.tags, groupByDirectory, repo.hasTags),
+        repo.root,
+      ),
+    }));
+  }
   if (repositories.length === 1) {
     const r = repositories[0]!;
     return buildBranchTree(r.branches, r.favorites, r.tags, groupByDirectory, r.hasTags);
