@@ -15948,5 +15948,22 @@
   "The test file name must end with .py": "测试文件名必须以 .py 结尾",
   "The test file name must not contain a path": "测试文件名不能包含路径",
   "A class named {name} already exists and is not a unittest.TestCase": "名为 {name} 的类已存在，且不是 unittest.TestCase",
-  "pytest": "pytest"
+  "pytest": "pytest",
+  "All branches": "所有分支",
+  "Viewing {logScope}": "正在查看 {logScope}",
+  "Commit to {target}": "提交到 {target}",
+  "1 untracked file included": "已选中 1 个未跟踪文件",
+  "{untracked} untracked files included": "已选中 {untracked} 个未跟踪文件",
+  "Confirm Push": "确认推送",
+  "Git config push.default=nothing requires an explicit push destination. Continue with {destinations}?": "Git 配置 push.default=nothing 要求显式指定推送目标。要继续推送到以下目标吗？\n{destinations}",
+  "No upstream branch, skipped": "未配置上游分支，已跳过",
+  "Detached HEAD, skipped": "HEAD 处于分离状态，已跳过",
+  "Up to date": "已是最新",
+  "Update completed": "更新完成",
+  "Update completed with skipped repositories": "更新完成，部分仓库已跳过",
+  "Rollback partially completed": "已回滚部分更改",
+  "Deleted files: {files}": "已删除的文件：{files}",
+  "Restored files: {files}": "已恢复的文件：{files}",
+  "Unstaged files: {files}": "已取消暂存的文件：{files}",
+  "Rolled back submodules: {submodules}": "已回滚的子模块：{submodules}"
 }

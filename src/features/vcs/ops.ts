@@ -408,6 +408,9 @@ export async function runRemoteRound<Op extends RemoteOp>(
     // repositories that have nothing to pull from (detached HEAD, e.g. submodules; no upstream).
     const failures: RemoteFailure<Op>[] = [];
     const updated: UpdatedRange[] = [];
+    const projectUpdate = targets.some(({ op }) => op.op === "updateProjectBranch" || op.op === "updateSubmodule");
+    const updateResults: string[] = [];
+    let skipped = 0;
     // Files an update of a non-Git working copy (`svn update`) changed; it has no commit range.
     let workingCopyFiles = 0;
     // Their files and revisions: the update's Update Info tab (IntelliJ's UpdateInfoTree).
@@ -428,7 +431,12 @@ export async function runRemoteRound<Op extends RemoteOp>(
       const root = repo ?? primary;
       if (target.parent && blocked.has(target.parent)) {
         if (root) blocked.add(root);
-        logConsole("info", tx`Skipped ${repoName(root ?? target.parent)} because its parent repository did not update`);
+        const result = tx`Skipped ${repoName(root ?? target.parent)} because its parent repository did not update`;
+        logConsole("info", result);
+        if (projectUpdate) {
+          updateResults.push(result);
+          skipped++;
+        }
         continue;
       }
       const pushedTarget = root ? pushedBranch(op) : null;
@@ -486,7 +494,12 @@ export async function runRemoteRound<Op extends RemoteOp>(
         // oxlint-disable-next-line no-await-in-loop -- this check decides whether this target is skipped before the next command
         const info = await call(commands.vcsBranchInfo(repo)).catch(() => null);
         if (info && (!info.head || !info.upstream)) {
-          logConsole("info", info.head ? "No upstream branch, skipped" : "Detached HEAD, skipped");
+          const reason = info.head ? tx("No upstream branch, skipped") : tx("Detached HEAD, skipped");
+          logConsole("info", reason);
+          if (projectUpdate) {
+            updateResults.push(name ? `${name}: ${reason}` : reason);
+            skipped++;
+          }
           continue;
         }
       }
@@ -565,6 +578,15 @@ export async function runRemoteRound<Op extends RemoteOp>(
         // oxlint-disable-next-line no-await-in-loop -- the "after" tip is read only after this repository's remote operation completes
         const after = before ? await publishedTip(repo, op) : null;
         if (before && after && before !== after) updated.push({ repo, from: before, to: after });
+        if (projectUpdate && root) {
+          const result =
+            (before && after && before !== after) || (report && "updatedFiles" in report && report.updatedFiles > 0)
+              ? tx("Updated")
+              : before && after
+                ? tx("Up to date")
+                : tx("Update completed");
+          updateResults.push(`${repoName(root)}: ${result}`);
+        }
       } catch (e) {
         if (isCancelled(e)) throw e;
         const partial = partialPushReport(e);
@@ -657,7 +679,7 @@ export async function runRemoteRound<Op extends RemoteOp>(
                 ? tx(message)
                 : message,
             )
-            .concat(pruned, help ? [help.message] : [])
+            .concat(updateResults, pruned, help ? [help.message] : [])
             .join("\n"),
           actions: actions.length ? actions : undefined,
         });
@@ -672,9 +694,15 @@ export async function runRemoteRound<Op extends RemoteOp>(
       return null;
     }
     lastRemoteError = null;
-    if (detached === targets.length) notify({ level: "info", key: "vcs.remote", title: "Nothing to update" });
-    else if (isUpdate(first)) {
-      await notifyUpdated(updated, "vcs.remote", workingCopyFiles, workingCopyUpdates);
+    if (detached === targets.length || skipped === targets.length) {
+      notify({
+        level: "info",
+        key: "vcs.remote",
+        title: "Nothing to update",
+        body: updateResults.join("\n") || undefined,
+      });
+    } else if (isUpdate(first)) {
+      await notifyUpdated(updated, "vcs.remote", workingCopyFiles, workingCopyUpdates, updateResults, skipped);
       // An update that leaves conflicts and still succeeds (`svn update --accept postpone`; a
       // conflicted Git pull fails instead, above) opens the conflicts as a pull does.
       if (targets.some(({ repo }) => vcsKindOf(repo ?? primary) !== "git")) await refreshNow();
@@ -936,10 +964,18 @@ export async function notifyUpdated(
   key = "vcs.remote",
   workingCopyFiles = 0,
   workingCopyUpdates: readonly WorkingCopyUpdate[] = [],
+  results: readonly string[] = [],
+  skipped = 0,
 ) {
   const project = useProject.getState().project;
+  const body = results.join("\n") || undefined;
   if (!updated.length && !workingCopyFiles) {
-    notify({ level: "info", key, title: "All files are up-to-date" });
+    notify({
+      level: "info",
+      key,
+      title: skipped ? "Update completed with skipped repositories" : "All files are up-to-date",
+      body,
+    });
     return;
   }
   let files = workingCopyFiles;
@@ -981,6 +1017,7 @@ export async function notifyUpdated(
     level: "info",
     key,
     title: `${filesText(files)} updated in ${commitsText(commits)}`,
+    body,
     actions: [
       {
         label: "View Commits",

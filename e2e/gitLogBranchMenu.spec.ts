@@ -1,7 +1,13 @@
 import type { Page } from "@playwright/test";
+import type { LogQuery } from "../src/bindings";
 import { expect, ipcCalls, stubDesktop, test } from "./fixtures";
 
 async function openGitLog(page: Page, toolWindow = true) {
+  await page.evaluate(async () => {
+    const startupModule = "/src/platform/startupReadiness.ts";
+    const { featuresReady } = await import(/* @vite-ignore */ startupModule);
+    await featuresReady();
+  });
   await stubDesktop(page);
   await page.evaluate(async (toolWindow) => {
     const primary = "/dev/acme-api";
@@ -12,7 +18,14 @@ async function openGitLog(page: Page, toolWindow = true) {
       [
         { root: primary, head: "main" },
         { root: linked, head: "release" },
-      ].map((repo) => ({ ...repo, operation: null, headCommit: tip }));
+      ].map((repo) => ({
+        ...repo,
+        kind: "git",
+        hasRemotes: true,
+        branchRoot: repo.root,
+        operation: null,
+        headCommit: tip,
+      }));
     h.vcs_branch_info = ({ repo }) => ({
       head: repo === linked ? "release" : "main",
       headCommit: tip,
@@ -145,6 +158,56 @@ test("Git workbench scopes the editor log to the selected repository and hides i
   await expect(log.getByRole("button", { name: "Branch: topic", exact: true })).toBeVisible();
 });
 
+test("Git workbench follows repository and branch clicks in the Git tool window", async ({
+  workbench: page,
+}, testInfo) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  await openGitLog(page);
+  await page.evaluate(() => {
+    const h = window.__ipc.handlers;
+    const log = h.vcs_log!;
+    h.vcs_log = (args) => {
+      const commits = log(args) as { summary: string; message: string }[];
+      if (!(args.query as LogQuery).branches?.includes("topic")) return commits;
+      return commits.map((commit) => ({ ...commit, summary: "Topic branch commit", message: "Topic branch commit" }));
+    };
+  });
+  const log = page.locator("#openidea-git-panel-log");
+  const branches = log.getByRole("tree", { name: "Branches" });
+  const commit = (name: string) => log.getByRole("option", { name: new RegExp(name) });
+  const linked = branches.getByRole("treeitem", { name: "acme-web", exact: true });
+  await expect(commit("Primary repository commit")).toBeVisible();
+  await linked.click();
+  await expect(commit("Linked repository commit")).toBeVisible();
+  await expect(commit("Primary repository commit")).toHaveCount(0);
+  await expect(linked).toHaveAttribute("aria-selected", "true");
+  await page.screenshot({ path: testInfo.outputPath("repository-click.png"), animations: "disabled" });
+
+  await branches.getByRole("treeitem", { name: "topic", exact: true }).click();
+  await expect(commit("Topic branch commit")).toBeVisible();
+  await expect(log.getByRole("button", { name: "Branch: topic", exact: true })).toBeVisible();
+  await expect(log.locator("[data-vcs-log-scope]")).toHaveText("Viewing acme-web / topic");
+  await page.screenshot({ path: testInfo.outputPath("branch-click.png"), animations: "disabled" });
+  await linked.click();
+  await expect(commit("Linked repository commit")).toBeVisible();
+  const primary = branches.getByRole("treeitem", { name: "acme-api", exact: true });
+  await primary.click();
+  await expect(commit("Primary repository commit")).toBeVisible();
+
+  await page.setViewportSize({ width: 1060, height: 800 });
+  await page.evaluate(async () => {
+    const themeModule = "/src/workbench/theme.ts";
+    const { setTheme } = await import(/* @vite-ignore */ themeModule);
+    await setTheme("dark");
+  });
+  await branches.getByRole("treeitem", { name: "topic", exact: true }).click();
+  await expect(commit("Topic branch commit")).toBeVisible();
+  await expect(commit("Primary repository commit")).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath("branch-click-dark.png"), animations: "disabled" });
+  await primary.click();
+  await expect(commit("Primary repository commit")).toBeVisible();
+});
+
 test("Git workbench pushes the chosen repository directly and pushes again after committing", async ({
   workbench: page,
 }) => {
@@ -165,7 +228,7 @@ test("Git workbench pushes the chosen repository directly and pushes again after
       setUpstream: false,
     });
     let committed = false;
-    h.vcs_config_get = () => "configured";
+    h.vcs_config_get = ({ key }) => (key === "push.default" ? null : "configured");
     h.fs_read_text = () => "Current content\n";
     h.vcs_file_at = () => "Previous content\n";
     h.vcs_diff_entries = () => [{ mode: "100644", gitlink: null }];
@@ -207,6 +270,8 @@ test("Git workbench pushes the chosen repository directly and pushes again after
   await expect.poll(() => ipcCalls(page, "vcs_commit")).toHaveLength(0);
 
   await linked.click();
+  await expect(panel.locator("[data-vcs-commit-target]")).toHaveText("Commit to acme-web / release");
+  await expect(panel.getByText("1 untracked file included")).toBeVisible();
   await panel.getByRole("textbox", { name: "Commit message" }).fill("Publish release");
   await panel.getByRole("button", { name: "Commit and Push", exact: true }).click();
   await expect
@@ -216,9 +281,43 @@ test("Git workbench pushes the chosen repository directly and pushes again after
     .poll(() => ipcCalls(page, "vcs_remote"))
     .toMatchObject([target, { ...target, op: { ...target.op, inspected: { localTip: "2".repeat(40) } } }]);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await page.evaluate(() => {
+    window.__ipc.handlers.vcs_config_get = ({ key }) => (key === "push.default" ? "nothing" : "configured");
+  });
+  await push.click();
+  const confirm = page.getByRole("dialog", { name: "Confirm Push" });
+  await expect(confirm.getByText(/release → fork\/production/)).toBeVisible();
+  expect(await ipcCalls(page, "vcs_remote")).toHaveLength(2);
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).toHaveCount(0);
+  expect(await ipcCalls(page, "vcs_remote")).toHaveLength(2);
+  await push.click();
+  await confirm.getByRole("button", { name: "Continue" }).click();
+  await expect.poll(() => ipcCalls(page, "vcs_remote")).toHaveLength(3);
+
+  await page.evaluate(() => {
+    const h = window.__ipc.handlers;
+    h.vcs_config_get = () => null;
+    const target = h.vcs_default_push_target!;
+    h.vcs_default_push_target = (args) => {
+      const value = target(args) as { selection: { target: string } };
+      return { ...value, selection: { ...value.selection, target: "main" } };
+    };
+    h.vcs_push_target_choices = (args) => {
+      const destination = h.vcs_default_push_target!(args);
+      return { branch: "release", destination, destinations: [destination] };
+    };
+    h.vcs_remotes = () => [{ name: "fork" }];
+  });
+  await push.click();
+  const review = page.getByRole("dialog", { name: "Push Commits to fork/main" });
+  await expect(review).toBeVisible();
+  expect(await ipcCalls(page, "vcs_remote")).toHaveLength(3);
+  await review.getByRole("button", { name: "Cancel" }).click();
 });
 
-test("Git workbench updates all Git repositories from the branch toolbar without opening a dialog", async ({
+test("Git workbench updates all Git repositories using the toolbar confirmation setting", async ({
   workbench: page,
 }, testInfo) => {
   test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
@@ -250,6 +349,10 @@ test("Git workbench updates all Git repositories from the branch toolbar without
       .screenshot({ path: testInfo.outputPath(`update-${theme}.png`) });
   }
   await update.press("Enter");
+  const dialog = page.getByRole("dialog", { name: "Update Project" });
+  await expect(dialog).toBeVisible();
+  expect(await ipcCalls(page, "vcs_remote")).toEqual([]);
+  await dialog.getByRole("button", { name: "OK", exact: true }).click();
   await expect.poll(() => ipcCalls(page, "vcs_project_update_plan")).toEqual([{ roots }]);
   await expect
     .poll(() => ipcCalls(page, "vcs_remote"))
@@ -324,6 +427,30 @@ test("Git workbench rolls back only the selected untracked file", async ({ workb
   await expect.poll(() => ipcCalls(page, "fs_delete")).toEqual([{ path, permanently: false }]);
   await expect(file).toHaveCount(0);
   expect(await ipcCalls(page, "vcs_discard")).toEqual([]);
+});
+
+test("Git workbench validates a mixed rollback before writing any changes", async ({ workbench: page }) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  await openGitLog(page, false);
+  await page.evaluate(async () => {
+    const h = window.__ipc.handlers;
+    h.vcs_diff_entries = () => [];
+    h.vcs_status_paths = () =>
+      (h.vcs_status!({}) as { path: string; staged: string | null; unstaged: string | null }[])
+        .filter((file) => file.path === "/dev/acme-web/new.txt")
+        .map((file) => ({ ...file, staged: "added", unstaged: null }));
+    const actionsModule = "/src/platform/actions.ts";
+    const { executeAction } = await import(/* @vite-ignore */ actionsModule);
+    await executeAction("vcs.rollback", ["/dev/acme-web/new.txt", "/dev/acme-web/package.json"]);
+  });
+  const dialog = page.getByRole("dialog", { name: "Rollback Changes" });
+  await expect(dialog.getByRole("checkbox", { name: "Include new.txt" })).toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "Include package.json" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Rollback", exact: true }).click();
+  await expect(page.getByText(/File status changed.*new\.txt/)).toBeVisible();
+  expect(await ipcCalls(page, "vcs_discard")).toEqual([]);
+  expect(await ipcCalls(page, "vcs_unstage")).toEqual([]);
+  expect(await ipcCalls(page, "fs_delete")).toEqual([]);
 });
 
 test("New Branch on a commit with several branches suggests no name and keeps the selected commit", async ({

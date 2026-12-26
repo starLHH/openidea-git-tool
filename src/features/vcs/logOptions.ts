@@ -4,6 +4,7 @@
  */
 import { create } from "zustand";
 import { useContext } from "react";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { LogOptionsContext } from "./logContext";
 
 export type LogSort = "date" | "topo" | "standard";
@@ -81,7 +82,7 @@ export const DEFAULT_LOG_OPTIONS: LogOptions = {
   highlightMerges: true,
   highlightCurrentBranch: true,
   showBranches: true,
-  branchClickFilters: false,
+  branchClickFilters: gitWorkbench,
   groupByDirectory: true,
   diffPreview: true,
   showLineStats: false,

@@ -258,6 +258,21 @@
   flex: none;
   white-space: nowrap;
 }
+.commitScope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-0-5) var(--space-2);
+  padding: var(--space-1) var(--space-3) 0;
+  color: var(--fg-subtle);
+  font-size: var(--fs-small);
+}
+.commitScope > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* IDEA: Commit and Commit and Push… on one row under the message, the gear at its end. */
 .commitActions {
   composes: toolWindowActions from "../../ui/Toolbar.module.css";

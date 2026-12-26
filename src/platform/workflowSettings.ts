@@ -11,6 +11,7 @@ import type {
   HotSwapPolicy,
   StashDiffTarget,
 } from "@/bindings";
+import { gitWorkbench } from "./gitWorkbench";
 import { call, commands } from "./ipc";
 import { usePlatform } from "./platformInfo";
 import { useProject } from "./project";
@@ -373,7 +374,7 @@ export const DEFAULT_WORKFLOW: WorkflowSettings = {
       largeFileMb: 50,
       warnBadFileNames: true,
       showPushDialog: true,
-      pushDialogOnlyProtected: false,
+      pushDialogOnlyProtected: gitWorkbench,
       combineStashAndShelf: false,
       stashDiffTarget: "local",
       stagingArea: false,

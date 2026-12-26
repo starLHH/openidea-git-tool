@@ -11,6 +11,7 @@ import { call, commands, nextRequestId } from "@/platform/ipc";
 import { isSameOrInside } from "@/platform/paths";
 import { projectSession } from "@/platform/projectSession";
 import { toolWindowService } from "@/workbench/contributions";
+import { ask } from "@/workbench/messages";
 import { useCommit, type CommitTab } from "./commitStore";
 import type { FileStatus } from "@/bindings";
 import { commitsStagedPart, groupOf, type CheckState } from "./changes";
@@ -23,7 +24,7 @@ import { inspectPushTargets, selectedPushOperation } from "./pushInspection";
 import { errorMessage, notify, runRemoteRound } from "./ops";
 import type { CommittedRepository } from "./changeOps";
 import { listOf, relOf, useChangelists } from "./changelists";
-import { repoName, useVcs, vcsKindOf } from "./store";
+import { currentRepoRoot, repoName, useVcs, vcsKindOf } from "./store";
 
 export const isModalCommit = () => !workflowSettings().vcs.commit.nonModal;
 
@@ -135,20 +136,28 @@ export function pushDialogNeeded(
 
 export async function pushCurrentBranches(repositories: readonly { repo: string | null; id?: string }[]) {
   const session = projectSession();
-  const targets = await Promise.all(
+  const git = workflowSettings().vcs.git;
+  const plans = await Promise.all(
     repositories.map(async ({ repo, id }) => {
       try {
-        const target = await call(commands.vcsDefaultPushTarget(repo, null));
+        const [target, pushDefault] = await Promise.all([
+          call(commands.vcsDefaultPushTarget(repo, null)),
+          call(commands.vcsConfigGet(repo, "push.default")),
+        ]);
         if (!target) throw new Error(tx("No push destination is configured"));
         const { selection, setUpstream } = target;
         if (!selection.branch) throw new Error(tx("Detached HEAD"));
         if (session !== projectSession()) return null;
-        const inspected =
-          id === undefined ? undefined : await call(commands.vcsInspectPush(repo, nextRequestId(), selection, false));
-        if (inspected && inspected.localTip !== id) throw new Error(tx("The current branch changed before pushing"));
+        const inspected = await call(commands.vcsInspectPush(repo, nextRequestId(), selection, false));
+        if (id !== undefined && inspected.localTip !== id)
+          throw new Error(tx("The current branch changed before pushing"));
+        const root = repo ?? currentRepoRoot();
         return {
-          repo,
+          repo: root,
+          selection,
           detail: `${selection.branch} → ${selection.remote}/${selection.target}`,
+          confirmDisabledDefault: pushDefault?.trim().toLowerCase() === "nothing",
+          needsReview: inspected.state !== "ready" || pushDialogNeeded(git, selection.target),
           op: selectedPushOperation(
             { repo, selection },
             { setUpstream, forceWithLease: false, tags: null, noVerify: false },
@@ -157,7 +166,7 @@ export async function pushCurrentBranches(repositories: readonly { repo: string 
         };
       } catch (error) {
         if (session === projectSession()) {
-          const name = repo ?? useVcs.getState().root;
+          const name = repo ?? currentRepoRoot();
           const message = txTemplate(errorMessage(error));
           notify({ level: "error", title: "Push failed", body: name ? `${repoName(name)}: ${message}` : message });
         }
@@ -166,8 +175,30 @@ export async function pushCurrentBranches(repositories: readonly { repo: string 
     }),
   );
   if (session !== projectSession()) return;
-  const ready = targets.filter((target) => target !== null);
-  await runRemoteRound(ready, ready.length === 1 ? ready[0]?.detail : undefined);
+  const ready = plans.filter((plan) => plan !== null);
+  if (!ready.length) return;
+  const disabled = ready.filter(({ confirmDisabledDefault }) => confirmDisabledDefault);
+  if (disabled.length) {
+    const destinations = disabled
+      .map(({ repo, detail }) => (repo ? `${repoName(repo)} · ${detail}` : detail))
+      .join("\n");
+    const { button } = await ask({
+      title: "Confirm Push",
+      body: tx`Git config push.default=nothing requires an explicit push destination. Continue with ${destinations}?`,
+      icon: "warning",
+      buttons: [
+        { id: "push", label: "Continue" },
+        { id: "cancel", label: "Cancel", primary: true },
+      ],
+    });
+    if (button !== "push" || session !== projectSession()) return;
+  }
+  if (ready.some(({ needsReview }) => needsReview)) {
+    const review = ready.flatMap(({ repo, selection }) => (repo ? [{ repo, selection }] : []));
+    await showPushDialog(review.length ? { review } : { selected: ready.map(({ repo }) => repo) });
+    return;
+  }
+  await pushTargets(ready, { reviewRejected: true });
 }
 
 /** Commit and Push checks the selected histories before skipping the Push dialog. */

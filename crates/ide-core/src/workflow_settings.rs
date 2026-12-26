@@ -287,7 +287,7 @@ impl Default for GitSettings {
             large_file_mb: 50,
             warn_bad_file_names: true,
             show_push_dialog: true,
-            push_dialog_only_protected: false,
+            push_dialog_only_protected: option_env!("OPENIDEA_GIT_WORKBENCH").is_some(),
             combine_stash_and_shelf: false,
             stash_diff_target: StashDiffTarget::default(),
             staging_area: false,

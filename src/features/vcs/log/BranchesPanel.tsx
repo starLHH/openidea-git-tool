@@ -33,6 +33,7 @@ import { canDeleteBranch, useFavoriteBranchesOf } from "../branchOps";
 import { BranchSync } from "../BranchSync";
 import { summarizeBranchSync, type BranchSyncSummary } from "../branchSyncState";
 import { FetchButton } from "../FetchButton";
+import { useCommit } from "../commitStore";
 import styles from "../GitLog.module.css";
 import { useLogTree } from "./useLogTree";
 import { invalidateLogRefs } from "../logRefresh";
@@ -42,7 +43,17 @@ import { canUpdateBranch, useBranchesPane, type BranchTarget } from "../logPaneA
 import { reloadLog, scopedLogRepositories, setLogBranches, setLogFilters, useGitLog } from "../logStore";
 import { branchesByRepo } from "../multiRoot";
 import { branchRepositoryRoots, commonBranches, repoColorOf } from "../repoBranches";
-import { currentRepo, loadBranches, repoName, sameBranches, tagLines, useVcs, useVcsKind, vcsKindOf } from "../store";
+import {
+  currentRepo,
+  loadBranches,
+  repoName,
+  sameBranches,
+  selectRepo,
+  tagLines,
+  useVcs,
+  useVcsKind,
+  vcsKindOf,
+} from "../store";
 import { useBranchWorktrees } from "../worktrees";
 import { RepoSwatch } from "../RepoColor";
 import { useLogRepositories, useReadOnlyLog } from "./logHooks";
@@ -146,6 +157,7 @@ export function BranchesPanel() {
   const scope = useContext(LogIdContext);
   const branchClickFilters = useLogOptions((s) => s.branchClickFilters);
   const shown = useGitLog((s) => s.shownLog);
+  const followsRepository = gitWorkbench && (scope ?? shown) === "log";
   const active = !scope || scope === shown;
   const logGeneration = useGitLog((s) => s.generation);
   const selectedBranches = useVcs((s) => s.branches);
@@ -517,10 +529,11 @@ export function BranchesPanel() {
       branchTargets: branchTargets.some(({ repo, fullRef }) => repo || fullRef) ? branchTargets : undefined,
     });
   };
-  // Highlighted rows: a click only selects (IDEA), and only a double click or
-  // Enter switches the log, so the selection is the pane's own state. It still
-  // follows the filter when something else changes it (Show Log, the filter bar).
+  // The selection follows changes from the filter bar and the shared repository picker.
   const filterKeys = useMemo(() => {
+    if (followsRepository && !filterBranches.length && currentRepository && repositories.includes(currentRepository)) {
+      return [`repo:${currentRepository}`];
+    }
     // The row of the ref git resolves `b` to in `repo`; a plain name that is both a tag and a
     // branch selects the branch.
     const keyIn = (repo: string, b: string) => {
@@ -567,7 +580,7 @@ export function BranchesPanel() {
         )
         .map((repo) => keyIn(repo, b) ?? `${repo}:b:${b}`);
     });
-  }, [filterBranches, branchTargets, repositories, currentRepository, merged, refRows, refs]);
+  }, [followsRepository, filterBranches, branchTargets, repositories, currentRepository, merged, refRows, refs]);
   const filterKey = filterKeys.join("\n");
   // A new Branch filter can resolve to exactly the same rows (dev and refs/heads/dev).
   // Keep a manual selection only until either the filter or its highlighted rows change.
@@ -775,10 +788,18 @@ export function BranchesPanel() {
             return branchRefTooltip(n, (r) => repoName(branchRoots[r] ?? r));
           }}
           selected={selected}
-          onSelectionChange={(sel, _lead, reason) => {
+          onSelectionChange={(sel, lead, reason) => {
             setManual({ branches: filterBranches, key: filterKey, rows: sel });
-            if (!branchClickFilters || reason === "contextMenu") return;
-            filterTo(refs.filter((r) => sel.has(r.key)));
+            if (reason === "contextMenu") return;
+            if (followsRepository && lead?.kind === "repository" && lead.repo && sel.size === 1 && sel.has(lead.key)) {
+              if (lead.repo !== currentRepository) {
+                if (!useCommit.getState().operation) void selectRepo(lead.repo);
+              } else if (filterBranches.length || filters.range) {
+                setLogFilters({ branches: [] });
+              }
+              return;
+            }
+            if (branchClickFilters) filterTo(refs.filter((r) => sel.has(r.key)));
           }}
           onActivate={(n) => {
             if (!n.ref) return;

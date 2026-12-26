@@ -38,7 +38,10 @@ vi.mock("@/platform/ipc", async (importOriginal) => {
         channel.ended = true;
         return { status: "ok", data: null };
       },
-      vcsBranchInfo: async () => ({ status: "error", error: { kind: "invalid", message: "not Git" } }),
+      vcsBranchInfo: async (repo: string | null) =>
+        repo?.startsWith("/git/")
+          ? { status: "ok", data: { head: repo.endsWith("/detached") ? null : "main", upstream: null } }
+          : { status: "error", error: { kind: "invalid", message: "not Git" } },
       vcsMergeBase: async () => ({ status: "error", error: { kind: "invalid", message: "not Git" } }),
       vcsFinishShelfBatch: async () => ({ status: "ok", data: null }),
       cancelRequest: async () => ({ status: "ok", data: null }),
@@ -53,6 +56,21 @@ import { useVcs } from "../store";
 afterEach(() => useVcs.setState({ roots: [], root: null, kinds: {}, remoteBusy: null }));
 
 describe("Update Project output in the console", () => {
+  it("reports skipped Git repositories without claiming they are up-to-date", async () => {
+    const notify = vi.fn();
+    provideNotificationService({ notify, expire: () => {} });
+    const roots = ["/git/local", "/git/detached"];
+    useVcs.setState({ roots, root: "/git" });
+    const op = { op: "updateProjectBranch", rebase: false } as const;
+    await runRemoteRound(roots.map((repo) => ({ repo, op })));
+    expect(notify).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        title: "Nothing to update",
+        body: "local: No upstream branch, skipped\ndetached: Detached HEAD, skipped",
+      }),
+    );
+  });
+
   it("shows svn's output for every working copy, not only the first", async () => {
     provideNotificationService({ notify: () => {}, expire: () => {} });
     const roots = Object.keys(OUTPUT);

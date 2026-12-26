@@ -759,8 +759,11 @@ async function removeLocalFiles(paths: readonly string[], permanently = false) {
     scheduleRefresh(0);
   });
   if (deleted.length) notifyFileOperation({ kind: "deleted", paths: deleted.map((item) => item.path) });
-  if (failed.length)
-    throw new Error(failed.map(({ path, error }) => `${baseName(path)}: ${errorMessage(error)}`).join("\n"));
+  if (failed.length) {
+    const errors = failed.map(({ path, error }) => `${baseName(path)}: ${errorMessage(error)}`);
+    if (deleted.length) errors.push(tx`Deleted files: ${deleted.map(({ path }) => path).join(", ")}`);
+    throw new Error(errors.join("\n"));
+  }
   return deleted.length;
 }
 
@@ -875,6 +878,22 @@ function RollbackDialog({
   const run = async () => {
     if (!submodules || !chosen.length || session !== projectSession()) return;
     onClose();
+    const paths = untracked.map((file) => file.path);
+    const ensureSession = () => {
+      if (session !== projectSession()) throw new IpcError({ kind: "cancelled", message: "cancelled" });
+    };
+    const checkUntracked = async () => {
+      ensureSession();
+      if (!paths.length) return;
+      const latest = await call(commands.vcsStatusPaths(paths));
+      ensureSession();
+      const current = new Set(latest.filter(canRollbackUntracked).map((file) => file.path));
+      const changed = paths.filter((path) => !current.has(path));
+      if (changed.length) {
+        throw new Error(tx`File status changed. Review these files before rolling them back: ${changed.join(", ")}`);
+      }
+    };
+    const completed: string[] = [];
     try {
       await runOp(
         tx("Rollback"),
@@ -905,33 +924,47 @@ function RollbackDialog({
               document?.release();
             }
           }
-          if (scope === "unstaged") {
-            if (normal.length) await call(commands.vcsRestoreUnstaged(normal.map((file) => stripSlash(file.path))));
+          if (scope === "all" && normal.length) await saveAll();
+          await checkUntracked();
+          if (scope === "unstaged" && normal.length) {
+            const restore = normal.map((file) => stripSlash(file.path));
+            await call(commands.vcsRestoreUnstaged(restore));
+            completed.push(tx`Restored files: ${restore.join(", ")}`);
           } else if (normal.length) {
             const { unstage, discard } = rollbackPlan(normal, deleteAdded);
-            await saveAll();
-            if (unstage.length) await call(commands.vcsUnstage(unstage));
-            if (discard.length) await call(commands.vcsDiscard(discard));
+            if (unstage.length) {
+              await call(commands.vcsUnstage(unstage));
+              completed.push(tx`Unstaged files: ${unstage.join(", ")}`);
+            }
+            if (discard.length) {
+              ensureSession();
+              await call(commands.vcsDiscard(discard));
+              completed.push(tx`Restored files: ${discard.join(", ")}`);
+            }
           }
           if (gitlinks.size) {
+            ensureSession();
             await call(commands.vcsRollbackSubmodules([...gitlinks], scope === "all" ? "head" : "index", checkout));
+            completed.push(tx`Rolled back submodules: ${[...gitlinks].join(", ")}`);
           }
-          if (!untracked.length || session !== projectSession()) return chosen.length - untracked.length;
-          const paths = untracked.map((file) => file.path);
-          const latest = await call(commands.vcsStatusPaths(paths));
-          if (session !== projectSession()) return 0;
-          const current = new Set(latest.filter(canRollbackUntracked).map((file) => file.path));
-          const changed = paths
-            .filter((path) => !current.has(path))
-            .map(baseName)
-            .join(", ");
-          if (changed)
-            throw new Error(tx`File status changed. Review these files before rolling them back: ${changed}`);
-          return chosen.length - untracked.length + (await removeLocalFiles(paths));
+          if (!paths.length) return chosen.length;
+          if (completed.length) await checkUntracked();
+          ensureSession();
+          return chosen.length - paths.length + (await removeLocalFiles(paths));
         },
         {
           refresh: false,
           success: (count) => (!count ? "" : count === 1 ? tx("Rolled back 1 file") : tx`Rolled back ${count} files`),
+          onError: (message, error) => {
+            if (isCancelled(error)) return true;
+            if (!completed.length) return false;
+            notify({
+              level: "warning",
+              title: "Rollback partially completed",
+              body: [...completed, message].join("\n"),
+            });
+            return true;
+          },
         },
       );
       await refreshNow();

@@ -182,6 +182,7 @@ import {
   existsOnDisk,
   localChangesMayBeAside,
   refreshNow,
+  repoName,
   repoOf,
   selectRepo,
   useAnyGit,
@@ -199,6 +200,7 @@ import { StashesPanel } from "./StashesPanel";
 import { saveVcsSetting } from "./settingsUi";
 import { TOGGLE_IGNORED_FILES, useIgnoredFiles } from "./ignoredFiles";
 import { commitLegend, type LegendChunk } from "./commitLegend";
+import { outgoingDestination } from "./syncCommits";
 import styles from "./CommitView.module.css";
 
 const EMPTY_ATTACHED: AttachedProject[] = [];
@@ -2183,7 +2185,15 @@ function CommitPanel({ runner }: { runner: CommitRunner }) {
   const optionsRef = useRef<HTMLButtonElement>(null);
   const authorRef = useRef<HTMLButtonElement>(null);
   const [optionsOpen, setOptionsOpen] = useState<"options" | "author" | null>(null);
-  const legend = commitLegend(useIncludedFiles());
+  const included = useIncludedFiles();
+  const legend = commitLegend(included);
+  const repository = useVcs((s) => s.repo ?? s.roots[0]);
+  const head = useVcs((s) => (repository ? s.heads[repository] : undefined));
+  const branch = useVcs((s) => (s.branchRoot === repository ? s.branch : null));
+  const branchLabel = head?.head ?? branch?.head ?? (head?.headCommit ? tx("Detached HEAD") : "");
+  const destination = gitWorkbench ? outgoingDestination(branch?.outgoing) : null;
+  const untracked = gitWorkbench ? included.filter((file) => file.unstaged === "untracked").length : 0;
+  const target = repository && [repoName(repository), branchLabel].filter(Boolean).join(" / ");
   const { canCommit } = runner;
   // After Fixup… / Squash Into…, the second button commits and autosquashes the target.
   const fixup = useCommit((s) => pendingFixup(s.message, s.fixupTarget));
@@ -2231,6 +2241,14 @@ function CommitPanel({ runner }: { runner: CommitRunner }) {
           )}
         </div>
       )}
+      {gitWorkbench && target && (
+        <div className={styles.commitScope}>
+          <span data-vcs-commit-target title={target}>{tx`Commit to ${target}`}</span>
+          {untracked > 0 && (
+            <span>{untracked === 1 ? tx("1 untracked file included") : tx`${untracked} untracked files included`}</span>
+          )}
+        </div>
+      )}
       <div className={styles.commitActions}>
         <Button
           variant="primary"
@@ -2258,7 +2276,12 @@ function CommitPanel({ runner }: { runner: CommitRunner }) {
               className={styles.pushButton}
               disabled={!runner.canPush}
               onClick={() => void runner.run(true)}
-              title={`${tx(commitAndPushLabel(amend))} (${formatBinding(hostBinding("Alt+Meta+Enter"))})`}
+              title={[
+                `${tx(commitAndPushLabel(amend))} (${formatBinding(hostBinding("Alt+Meta+Enter"))})`,
+                destination ? tx`Push destination: ${destination}` : "",
+              ]
+                .filter(Boolean)
+                .join("\n")}
             >
               <span>
                 <T>{commitAndPushLabel(amend)}</T>

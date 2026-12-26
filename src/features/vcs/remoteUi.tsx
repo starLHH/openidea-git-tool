@@ -91,8 +91,13 @@ export function showUpdateDialog(target: UpdateTarget = {}) {
 
 export async function updateGitProject() {
   const repos = gitRepos();
-  if (repos.length && !useVcs.getState().remoteBusy)
-    await updateProject(workflowSettings().vcs.git.updateMethod === "rebase", repos);
+  if (!repos.length || useVcs.getState().remoteBusy) return;
+  const { vcs } = workflowSettings();
+  if (vcs.confirmation.showUpdateOptions) {
+    openDialog((close) => <UpdateDialog repos={repos} onClose={close} />);
+    return;
+  }
+  await updateProject(vcs.git.updateMethod === "rebase", repos);
 }
 
 async function updateProject(rebase: boolean, repos: Array<string | null>) {
@@ -1796,7 +1801,10 @@ async function rejectedTrackedPush({
 }
 
 /** Pushes every selected repository before deciding how to recover the rejected group. */
-export async function pushTargets(targets: readonly RemoteTarget<PushOp>[]): Promise<boolean> {
+export async function pushTargets(
+  targets: readonly RemoteTarget<PushOp>[],
+  { reviewRejected = false } = {},
+): Promise<boolean> {
   const project = useProject.getState().project;
   const pushed: RepoPushOutcome[] = [];
   const options = { handled: () => true, onPushResult: (result: RepoPushOutcome) => pushed.push(result) };
@@ -1830,6 +1838,7 @@ export async function pushTargets(targets: readonly RemoteTarget<PushOp>[]): Pro
         return false;
       }
     }
+    if (reviewRejected) return pushFailed(failures, targets.length, false, pushed);
     // oxlint-disable-next-line no-await-in-loop -- all rejections are inspected together after the round; recovery depends on the complete set
     const rejected = (await Promise.all(failures.map(rejectedTrackedPush))).filter((r) => r !== null);
     if (rejected.length !== failures.length || attempt >= MAX_PUSH_ATTEMPTS)

@@ -1,6 +1,7 @@
 import { tx, txPart } from "@/platform/i18n";
 import { useFormFactor } from "@/platform/formFactor";
 import { getAction, isActionEnabled } from "@/platform/actions";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { useContextKeys } from "@/platform/context";
 import { Icon, IconButton, Menu, SearchField, Spinner, type MenuItem } from "@/ui";
 import clsx from "clsx";
@@ -22,6 +23,7 @@ import {
   recentFilterValues,
   recentLogFilters,
   recentFilterKey,
+  scopedLogRepositories,
   setLogBranches,
   setLogFilters,
   toggleRepository,
@@ -119,6 +121,12 @@ export function FilterBar({
   // A Subversion log is searched by message or revision number (`123`, `r123`).
   const svn = useVcsKind() === "subversion";
   const repositories = useLogRepositories();
+  const ownerRoots = useLogRepositories(true);
+  const viewing = gitWorkbench && !fileHistory && scopedLogRepositories(repositories, filters, ownerRoots);
+  const logScope =
+    viewing && viewing.length
+      ? `${viewing.map(repoName).join(", ")} / ${filters.range || filters.branches.join(", ") || tx("All branches")}`
+      : null;
   const readOnly = useReadOnlyLog();
   useGitLog((s) => s.selection);
   useGitLog((s) => s.selected);
@@ -415,6 +423,7 @@ export function FilterBar({
       data-vcs-log-filters
       data-active={active ? "" : undefined}
     >
+      {logScope && <div className={styles.logScope} data-vcs-log-scope title={logScope}>{tx`Viewing ${logScope}`}</div>}
       <div className={styles.filterControls}>
         {!fileHistory && !comparison && !showBranches && !hideBranchesPanel && (
           <IconButton icon="chevron-right" title="Show Branches" size="small" action="vcs.log.showBranches" />
