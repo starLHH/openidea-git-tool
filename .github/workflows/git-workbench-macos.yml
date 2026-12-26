@@ -10,10 +10,14 @@ permissions:
 
 jobs:
   build:
-    name: Build macOS arm64
-    # This standard macOS runner can target Apple Silicon with the macOS SDK.
-    runs-on: macos-15-intel
+    name: Build macOS arm64 on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    # Both standard macOS runner pools build the same Apple Silicon target.
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
     env:
       RUST_TARGET: aarch64-apple-darwin
       OPENIDEA_GIT_WORKBENCH: "1"
@@ -61,6 +65,6 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() && steps.artifact.outcome == 'success' }}
         with:
-          name: OpenIDEA-Git-macOS-arm64
+          name: OpenIDEA-Git-macOS-arm64-${{ matrix.runner }}
           path: macos-artifact/
           if-no-files-found: error
