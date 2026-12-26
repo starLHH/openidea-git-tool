@@ -10,16 +10,12 @@ permissions:
 
 jobs:
   build:
-    name: Build macOS ${{ matrix.arch }}
-    runs-on: ${{ matrix.runner }}
+    name: Build macOS arm64
+    # This standard macOS runner can target Apple Silicon with the macOS SDK.
+    runs-on: macos-15-intel
     timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: arm64, runner: macos-latest, target: aarch64-apple-darwin }
-          - { arch: x86_64, runner: macos-15-intel, target: x86_64-apple-darwin }
     env:
+      RUST_TARGET: aarch64-apple-darwin
       OPENIDEA_GIT_WORKBENCH: "1"
       VITE_OPENIDEA_GIT_WORKBENCH: "1"
       CARGO_INCREMENTAL: "0"
@@ -32,13 +28,11 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "22", cache: pnpm }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with: { targets: "${{ matrix.target }}" }
+        with: { targets: aarch64-apple-darwin }
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { key: "git-workbench-macos-${{ matrix.target }}" }
+        with: { key: git-workbench-macos-arm64 }
       - run: pnpm install --frozen-lockfile
       - name: Build the Git workbench DMG
-        env:
-          RUST_TARGET: ${{ matrix.target }}
         run: |
           pnpm tauri build --ci --target "$RUST_TARGET" --bundles dmg \
             --features git-workbench-portable \
@@ -46,25 +40,22 @@ jobs:
             --config '{"bundle":{"active":true}}' \
             -- --no-default-features --profile git-workbench-size --locked
       - name: Verify the app and prepare the download
-        env:
-          APP_ARCH: ${{ matrix.arch }}
-          RUST_TARGET: ${{ matrix.target }}
         run: |
           bundle="target/$RUST_TARGET/git-workbench-size/bundle"
           app="$bundle/macos/OpenIDEA Git.app"
-          lipo -verify_arch "$APP_ARCH" "$app/Contents/MacOS/openidea"
+          test "$(lipo -archs "$app/Contents/MacOS/openidea")" = arm64
           codesign --verify --deep --strict "$app"
           set -- "$bundle"/dmg/*.dmg
           test "$#" -eq 1 && test -f "$1"
           hdiutil verify "$1"
           mkdir -p macos-artifact
           version=$(node -p 'require("./src-tauri/tauri.conf.json").version')
-          dmg="OpenIDEA-Git-$version-macOS-$APP_ARCH.dmg"
+          dmg="OpenIDEA-Git-$version-macOS-arm64.dmg"
           cp "$1" "macos-artifact/$dmg"
           cd macos-artifact
           shasum -a 256 "$dmg" > SHA256SUMS.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: OpenIDEA-Git-macOS-${{ matrix.arch }}
+          name: OpenIDEA-Git-macOS-arm64
           path: macos-artifact/
           if-no-files-found: error
