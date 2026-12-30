@@ -1,5 +1,6 @@
 import type { Commit } from "@/bindings";
 import { setContext } from "@/platform/context";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { registerKeyClaim } from "@/platform/keymap";
 import { tx } from "@/platform/i18n";
 import { call, commands } from "@/platform/ipc";
@@ -24,9 +25,9 @@ import { useDiffSource } from "../diffSource";
 import { reachableFrom } from "../graph";
 import { LogIdContext } from "../logContext";
 import { loadLogDetails } from "../logDetails";
-import { useLogOptions } from "../logOptions";
+import { MAX_STACKED_REFS, refLabels, useLogOptions } from "../logOptions";
 import { presentLogGraph } from "../logPresentation";
-import { anchoredScrollTop } from "../logScrollAnchor";
+import { anchoredScrollTop, rowAtOffset } from "../logScrollAnchor";
 import { nextSpeedMatch } from "../logSearch";
 import { changesDiffData, showChangesDiff, useLogChanges } from "../logChanges";
 import {
@@ -53,6 +54,8 @@ import { rootSegment } from "./RootCell";
 import { ROW, SUBJECT_COLUMN, type LogColumn, type RowEvents } from "./shared";
 
 const remoteNameSets = new WeakMap<readonly string[], ReadonlySet<string>>();
+// A badge has a 16px icon, two 1px borders and a --space-1 gap to the next badge.
+const REF_STACK_STEP = 22;
 
 /** The checked-out branch of a row's repository: the current repository's, or another root's. */
 function rowCurrentBranch(
@@ -326,6 +329,19 @@ export function CommitList({ fileHistory = false }: { fileHistory?: boolean }) {
   );
   // Commit rows shrink in compact mode; the column header (the scroll margin) keeps ROW.
   const row = useRowHeight(ROW);
+  const { tagNames } = opts;
+  const rowStarts = useMemo(() => {
+    if (!gitWorkbench) return undefined;
+    const offsets = [0];
+    let offset = 0;
+    for (const commit of commits) {
+      const labels = commit.refs.length > 1 ? refLabels(commit.refs, { compact: false, tagNames }, remoteNames) : [];
+      offset += row + Math.max(0, Math.min(labels.length, MAX_STACKED_REFS) - 1) * REF_STACK_STEP;
+      offsets.push(offset);
+    }
+    return offsets;
+  }, [commits, remoteNames, row, tagNames]);
+  const scrollMargin = gitWorkbench && !opts.showColumnHeaders ? 0 : ROW;
   const selectedIndex = useMemo(
     () => (selected ? commits.findIndex((c) => commitKey(c) === selected) : -1),
     [commits, selected],
@@ -333,26 +349,40 @@ export function CommitList({ fileHistory = false }: { fileHistory?: boolean }) {
   const lastRevealed = useRef(0);
   // Recycled rows can emit enter events without the pointer moving.
   const hoverPointer = useRef<{ x: number; y: number } | null>(null);
-  const previousRows = useRef(commits);
+  const previousRows = useRef({ commits, rowStarts });
   useLayoutEffect(() => {
     const element = scrollRef.current;
     const previous = previousRows.current;
-    previousRows.current = commits;
-    if (!element || previous === commits || (revealTick !== lastRevealed.current && selectedIndex >= 0)) return;
+    previousRows.current = { commits, rowStarts };
+    if (
+      !element ||
+      (previous.commits === commits && previous.rowStarts === rowStarts) ||
+      (revealTick !== lastRevealed.current && selectedIndex >= 0)
+    )
+      return;
     // Preserve the first surviving visible commit and its pixel offset — unless the log
     // sits at the top, where a prepended commit should just become the first row (#11001).
-    const top = Math.max(0, Math.floor((element.scrollTop - ROW) / row));
-    element.scrollTop = anchoredScrollTop(previous, commits, top, row, element.scrollTop);
-  }, [commits, revealTick, selectedIndex, row]);
+    const offset = Math.max(0, element.scrollTop - scrollMargin);
+    const top = previous.rowStarts ? rowAtOffset(previous.rowStarts, offset) : Math.floor(offset / row);
+    element.scrollTop = anchoredScrollTop(
+      previous.commits,
+      commits,
+      top,
+      row,
+      element.scrollTop,
+      previous.rowStarts,
+      rowStarts,
+    );
+  }, [commits, revealTick, selectedIndex, row, rowStarts, scrollMargin]);
   const finished = done;
   const virtualizer = useVirtualizer({
     count: commits.length + (finished ? 0 : 1),
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => row,
+    estimateSize: (index) => (rowStarts && index < commits.length ? rowStarts[index + 1]! - rowStarts[index]! : row),
     overscan: 8,
-    scrollMargin: ROW,
+    scrollMargin,
   });
-  useEffect(() => virtualizer.measure(), [virtualizer, row]);
+  useLayoutEffect(() => virtualizer.measure(), [virtualizer, row, rowStarts]);
   const items = virtualizer.getVirtualItems();
   // IDEA names a repository on the first row of its run and on the first visible row.
   const firstVisible = virtualizer.range?.startIndex ?? 0;
@@ -404,6 +434,14 @@ export function CommitList({ fileHistory = false }: { fileHistory?: boolean }) {
   );
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (gitWorkbench && e.key === "Tab" && !e.shiftKey && e.target === e.currentTarget) {
+      const more = e.currentTarget.querySelector<HTMLButtonElement>('[data-vcs-more-refs][tabindex="0"]');
+      if (more) {
+        e.preventDefault();
+        more.focus({ preventScroll: true });
+        return;
+      }
+    }
     if (!e.ctrlKey && !e.metaKey && !e.altKey && (e.key.length === 1 || e.key === "Backspace" || e.key === "Escape")) {
       const query = e.key === "Escape" ? "" : e.key === "Backspace" ? speedSearch.slice(0, -1) : speedSearch + e.key;
       setSpeedSearch(query);
@@ -450,6 +488,20 @@ export function CommitList({ fileHistory = false }: { fileHistory?: boolean }) {
       e.preventDefault();
       const found = nextSpeedMatch(commits, speedSearch, opts, selectedIndex, e.shiftKey ? -1 : 1);
       if (found >= 0) selectCommit(commitKey(commits[found]!), true);
+      return;
+    }
+    const list = e.currentTarget;
+    if (
+      gitWorkbench &&
+      e.shiftKey &&
+      !e.altKey &&
+      !e.metaKey &&
+      !e.ctrlKey &&
+      (e.key === "ArrowLeft" || e.key === "ArrowRight") &&
+      list.scrollWidth > list.clientWidth
+    ) {
+      e.preventDefault();
+      list.scrollLeft += e.key === "ArrowLeft" ? -96 : 96;
       return;
     }
     const lead = selectedIndex >= 0 ? commits[selectedIndex] : undefined;
@@ -630,7 +682,7 @@ export function CommitList({ fileHistory = false }: { fileHistory?: boolean }) {
       <Scrollbar target={scrollRef} contentHeight={virtualizer.getTotalSize()} />
       <div
         ref={scrollRef}
-        className={clsx(styles.list, hideNativeScrollbar)}
+        className={clsx(styles.list, gitWorkbench && styles.fullRefList, hideNativeScrollbar)}
         role="listbox"
         aria-label={tx("Commits")}
         aria-multiselectable
@@ -689,12 +741,24 @@ export function CommitList({ fileHistory = false }: { fileHistory?: boolean }) {
         {!commits.length && !loading && finished && (
           <div className={styles.message}>{headCommit ? tx("No commits match the filters") : tx("No commits yet")}</div>
         )}
-        <div style={{ height: virtualizer.getTotalSize(), position: "relative" }}>
+        <div
+          className={gitWorkbench ? styles.fullRefRows : undefined}
+          style={{
+            height: virtualizer.getTotalSize(),
+            position: "relative",
+            // In-flow rows let the widest visible reference size the grid.
+            paddingTop: gitWorkbench && items.length ? items[0]!.start - scrollMargin : undefined,
+          }}
+        >
           {items.map((v) => {
             const c = commits[v.index];
             if (!c)
               return (
-                <div key="loading" className={styles.row} style={{ top: v.start - ROW, height: row }}>
+                <div
+                  key="loading"
+                  className={styles.row}
+                  style={{ top: gitWorkbench ? undefined : v.start - scrollMargin, height: v.size }}
+                >
                   <Spinner size={12} />{" "}
                   <span className={styles.muted}>
                     <T>Loading…</T>
@@ -711,8 +775,8 @@ export function CommitList({ fileHistory = false }: { fileHistory?: boolean }) {
                 fileHistoryTarget={fileHistoryTarget}
                 graph={rows[v.index]}
                 rowIndex={v.index}
-                top={v.start - ROW}
-                height={row}
+                top={v.start - scrollMargin}
+                height={v.size}
                 selected={selectedSet.has(commitKey(c))}
                 head={headKeys.has(commitKey(c))}
                 mine={opts.highlightMine && isMine(c, user)}

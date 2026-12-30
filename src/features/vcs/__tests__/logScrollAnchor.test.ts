@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { anchoredScrollTop, survivingRowShift } from "../logScrollAnchor";
+import { anchoredScrollTop, rowAtOffset, survivingRowShift } from "../logScrollAnchor";
 import { commitKey, type RepoCommit } from "../multiRoot";
 
 let reads = 0;
@@ -78,6 +78,15 @@ describe("survivingRowShift", () => {
 });
 
 describe("anchoredScrollTop", () => {
+  it("keeps the same commit at the same offset when branch labels resize earlier rows", () => {
+    const commits = rows("c", 4);
+    const previous = [0, 70, 96, 122, 148];
+    const next = [0, 26, 74, 100, 126];
+    expect(rowAtOffset(previous, 70)).toBe(1);
+    const top = rowAtOffset(previous, 101);
+    expect(top).toBe(2);
+    expect(anchoredScrollTop(commits, commits, top, 26, 101, previous, next)).toBe(79);
+  });
   it("keeps the anchored position when the list is scrolled below the top", () => {
     const previous = rows("c", 10);
     const commits = [row("new"), ...previous];

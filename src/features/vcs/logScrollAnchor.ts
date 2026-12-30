@@ -14,10 +14,28 @@ export function anchoredScrollTop(
   top: number,
   row: number,
   scrollTop: number,
+  previousStarts?: readonly number[],
+  starts?: readonly number[],
 ): number {
-  if (top === 0 && scrollTop < row) return scrollTop;
+  if (top === 0 && scrollTop < (previousStarts?.[1] ?? row)) return scrollTop;
   const shift = survivingRowShift(previous, commits, top);
-  return shift === null ? scrollTop : Math.max(0, scrollTop + shift * row);
+  if (shift === null) return scrollTop;
+  const previousStart = previousStarts?.[top] ?? top * row;
+  const nextRow = top + shift;
+  const start = starts?.[nextRow] ?? nextRow * row;
+  return Math.max(0, scrollTop + start - previousStart);
+}
+
+/** The row at an offset in a list of increasing row starts, including the end of the list. */
+export function rowAtOffset(starts: readonly number[], offset: number): number {
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const mid = Math.floor((low + high) / 2);
+    if (starts[mid]! <= offset) low = mid + 1;
+    else high = mid;
+  }
+  return Math.max(0, low - 1);
 }
 
 /**

@@ -1,16 +1,16 @@
 import type { Commit, LogDetails } from "@/bindings";
 import { writeClipboardText } from "@/platform/clipboard";
 import { tx } from "@/platform/i18n";
-import { Dialog, Icon, IconButton, selectableText, type MenuItem } from "@/ui";
+import { Dialog, Icon, IconButton, Popup, selectableText, tooltipAttrs, type MenuItem } from "@/ui";
 import { notifications } from "@/workbench/contributions";
 import clsx from "clsx";
-import { useMemo, useState, useContext } from "react";
+import { useMemo, useRef, useState, useContext } from "react";
 import { CommitMessageContent } from "../CommitMessageContent";
 import { copyWithHint } from "../copyRepositoryPath";
 import styles from "../GitLog.module.css";
 import { IssueText } from "../issueLinks";
 import { useCommitDetails } from "../logDetails";
-import { refLabels, type RefKind, type RefLabel } from "../logOptions";
+import { MAX_STACKED_REFS, refLabels, type RefKind, type RefLabel } from "../logOptions";
 import { goToRef } from "../logStore";
 import { commitKey, commitRepo } from "../multiRoot";
 import { CommitHoverCardContext } from "../logContext";
@@ -35,6 +35,8 @@ export function RefLabels({
   remoteNames = NO_REMOTES,
   current = null,
   left = false,
+  stacked = false,
+  selected = false,
 }: {
   refs: string[];
   compact?: boolean;
@@ -43,11 +45,15 @@ export function RefLabels({
   /** The checked-out branch of the commit's repository; `null` when HEAD is detached or unknown. */
   current?: string | null;
   left?: boolean;
+  stacked?: boolean;
+  selected?: boolean;
 }) {
   return (
     <RefGroup
       labels={refLabels(refs, { compact, tagNames, current }, remoteNames)}
       className={clsx(styles.refs, compact && styles.refsCompact, left && styles.refsLeft)}
+      stacked={stacked}
+      selected={selected}
     />
   );
 }
@@ -62,17 +68,30 @@ function refIcons(kinds: readonly RefKind[]) {
   });
 }
 
-function RefGroup({ labels, className }: { labels: RefLabel[]; className: string | undefined }) {
+function RefGroup({
+  labels,
+  className,
+  stacked,
+  selected,
+}: {
+  labels: RefLabel[];
+  className: string | undefined;
+  stacked?: boolean;
+  selected?: boolean;
+}) {
   const cardOpen = useContext(CommitHoverCardContext);
   if (!labels.length) return null;
+  const overflow = stacked && labels.length > MAX_STACKED_REFS;
+  const visible = overflow ? labels.slice(0, MAX_STACKED_REFS - 1) : labels;
   return (
     <span className={className}>
-      {labels.map((l) => (
+      {visible.map((l) => (
         <span
           key={`${l.kind}:${l.title}`}
           className={styles.ref}
           // The hover card already lists the references in full; its native tooltip would cover it.
-          title={cardOpen ? undefined : l.title}
+          title={cardOpen || (stacked && !!l.text) ? undefined : l.title}
+          data-tooltip-clipped={stacked && !cardOpen && l.text ? l.title : undefined}
         >
           <span className={styles.refIcons} aria-hidden="true">
             {refIcons(l.kinds)}
@@ -80,7 +99,53 @@ function RefGroup({ labels, className }: { labels: RefLabel[]; className: string
           {l.text && <span className={styles.refText}>{l.text}</span>}
         </span>
       ))}
+      {overflow && <MoreRefs labels={labels} hidden={labels.length - visible.length} selected={selected} />}
     </span>
+  );
+}
+
+function MoreRefs({ labels, hidden, selected }: { labels: RefLabel[]; hidden: number; selected?: boolean }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const title = tx("Show all references");
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        className={clsx(styles.ref, styles.moreRefs)}
+        data-vcs-more-refs
+        tabIndex={selected ? 0 : -1}
+        aria-label={title}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        {...tooltipAttrs("Show all references")}
+        onMouseDown={(e) => {
+          if (e.button === 0) e.stopPropagation();
+        }}
+        onClick={() => setOpen((previous) => !previous)}
+      >
+        +{hidden}
+      </button>
+      <Popup open={open} anchor={trigger} onClose={() => setOpen(false)} role="dialog" aria-label={title} restoreFocus>
+        <ul
+          className={styles.refPopup}
+          tabIndex={0}
+          onMouseDown={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape") {
+              e.preventDefault();
+              setOpen(false);
+            }
+          }}
+        >
+          {labels.map((label) => (
+            <li key={`${label.kind}:${label.title}`}>{label.title}</li>
+          ))}
+        </ul>
+      </Popup>
+    </>
   );
 }
 

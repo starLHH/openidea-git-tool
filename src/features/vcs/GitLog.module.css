@@ -259,6 +259,12 @@
   /* Rows coming and going while scrolling relay out the list alone, not the workbench. */
   contain: strict;
 }
+.fullRefList {
+  display: grid;
+  grid-template-columns: minmax(100%, max-content);
+  align-content: start;
+  overflow-x: auto;
+}
 .row {
   position: absolute;
   top: 0;
@@ -272,6 +278,14 @@
   white-space: nowrap;
   cursor: default;
   font-size: var(--fs-ui);
+}
+.fullRefList .row {
+  width: auto;
+  gap: var(--space-2);
+  padding-inline: var(--space-2);
+}
+.fullRefRows > .row {
+  position: relative;
 }
 .columnHeader {
   position: sticky;
@@ -504,6 +518,34 @@
 .refsLeft {
   margin-left: 0;
 }
+.fullRefList .colSubject {
+  flex: 1 1 auto;
+  min-width: min-content;
+}
+.fullRefList .columnCell {
+  flex: none;
+}
+.fullRefList .subject {
+  flex: 1 1 auto;
+  width: 0;
+  min-width: 10ch;
+}
+.fullRefList .commitText > .refs {
+  flex-direction: column;
+  align-items: flex-start;
+  max-width: none;
+  overflow: visible;
+  gap: var(--space-1);
+}
+.fullRefList .refs .ref {
+  flex: none;
+  line-height: 1;
+  min-height: 18px;
+  padding-inline: var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-small);
+  background: var(--bg-app);
+}
 .ref {
   display: inline-flex;
   align-items: center;
@@ -517,6 +559,33 @@
 .refText {
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.fullRefList .refs .refText {
+  max-inline-size: 24ch;
+}
+.moreRefs {
+  cursor: pointer;
+}
+.moreRefs:hover {
+  color: var(--fg-strong);
+}
+.moreRefs:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.refPopup {
+  max-inline-size: min(70vw, 60ch);
+  max-height: 45vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  margin: 0;
+  padding: var(--space-2);
+  list-style: none;
+  font-size: var(--fs-ui);
+  user-select: text;
+}
+.refPopup li + li {
+  margin-top: var(--space-1);
 }
 /* Icons of one label stack back to front, each shifted half its width (IDEA's grouped branch icons). */
 .refIcons {

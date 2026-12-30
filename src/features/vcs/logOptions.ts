@@ -192,6 +192,8 @@ export const logOptions = () => rootLogOptions.getState();
 
 export type RefKind = "head" | "local" | "remote" | "tag";
 
+export const MAX_STACKED_REFS = 3;
+
 export interface RefLabel {
   /** The kind that colours the name and, with `kinds`, the front icon. */
   kind: RefKind;

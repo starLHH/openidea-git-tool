@@ -450,10 +450,46 @@ fn command_with_transport(root: &Path, settings_transport: bool) -> IdeResult<Co
         ide_core::process::prepare(&mut cmd);
     } else {
         ide_core::process::prepare_tool(&mut cmd, None);
+        #[cfg(windows)]
+        append_git_tool_paths(&mut cmd);
     }
     #[cfg(windows)]
     prepend_git_install_path(&mut cmd, &binary);
     Ok(cmd)
+}
+
+#[cfg(windows)]
+fn append_git_tool_paths(cmd: &mut Command) {
+    use std::ffi::OsStr;
+
+    let var = |name: &str| match cmd.get_envs().find(|(key, _)| key.eq_ignore_ascii_case(name)) {
+        Some((_, value)) => value.map(OsStr::to_owned),
+        None => std::env::var_os(name),
+    };
+    if let Some(path) = var("PATH") {
+        let path = ide_core::process::with_user_path(&path);
+        let path = git_tool_path(&path, |name| var(name).map(PathBuf::from));
+        cmd.env("PATH", path);
+    }
+}
+
+#[cfg(windows)]
+fn git_tool_path(path: &std::ffi::OsStr, dir: impl Fn(&str) -> Option<PathBuf>) -> std::ffi::OsString {
+    let dir = |name| dir(name).filter(|path| path.is_absolute());
+    let cargo_home = dir("CARGO_HOME").or_else(|| dir("USERPROFILE").map(|d| d.join(".cargo")));
+    let pnpm_home = dir("PNPM_HOME").or_else(|| dir("LOCALAPPDATA").map(|d| d.join("pnpm")));
+    let fallbacks = [
+        cargo_home.map(|d| d.join("bin")),
+        dir("NVM_SYMLINK"),
+        dir("ProgramFiles").map(|d| d.join("nodejs")),
+        pnpm_home,
+        dir("APPDATA").map(|d| d.join("npm")),
+    ];
+    let mut entries: Vec<_> = std::env::split_paths(path).collect();
+    entries.extend(fallbacks.into_iter().flatten().filter(|dir| dir.is_dir()));
+    std::env::join_paths(entries)
+        .map(|path| ide_core::process::deduplicate_path(&path))
+        .unwrap_or_else(|_| path.to_owned())
 }
 
 /// Puts Git for Windows' own directories before the inherited PATH when git runs from its real
@@ -1421,6 +1457,82 @@ mod git_install_tests {
         assert_eq!(git_msystem(Path::new("/Git/mingw64/bin/git.exe")).as_deref(), Some("MINGW64"));
         assert_eq!(git_msystem(Path::new("/Git/clangarm64/bin/git.exe")).as_deref(), Some("CLANGARM64"));
         assert_eq!(git_msystem(Path::new("/usr/bin/git")), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn git_tool_path_appends_installed_tools_in_search_order() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path();
+        let first = dir.join("existing tools");
+        let cargo = dir.join("user/.cargo/bin");
+        let pnpm = dir.join("local/pnpm");
+        let npm = dir.join("roaming/npm");
+        for path in [&first, &cargo, &pnpm, &npm] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let current = std::env::join_paths([&first, &npm]).unwrap();
+        let augmented = git_tool_path(&current, |name| match name {
+            "USERPROFILE" => Some(dir.join("user")),
+            "LOCALAPPDATA" => Some(dir.join("local")),
+            "APPDATA" => Some(dir.join("roaming")),
+            "ProgramFiles" => Some(dir.join("missing")),
+            "NVM_SYMLINK" => Some(PathBuf::from("relative")),
+            _ => None,
+        });
+        assert_eq!(std::env::split_paths(&augmented).collect::<Vec<_>>(), [first, npm, cargo, pnpm]);
+
+        let custom_cargo = dir.join("custom cargo/bin");
+        let custom_pnpm = dir.join("custom pnpm");
+        for path in [&custom_cargo, &custom_pnpm] {
+            std::fs::create_dir_all(path).unwrap();
+        }
+        let augmented = git_tool_path(&current, |name| match name {
+            "CARGO_HOME" => Some(dir.join("custom cargo")),
+            "PNPM_HOME" => Some(custom_pnpm.clone()),
+            "USERPROFILE" => Some(dir.join("user")),
+            "LOCALAPPDATA" => Some(dir.join("local")),
+            _ => None,
+        });
+        assert!(
+            std::env::split_paths(&augmented).eq(std::env::split_paths(&current).chain([custom_cargo, custom_pnpm]))
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn git_hook_can_find_tools_outside_the_inherited_path() {
+        let Some(git) = detected_git() else { return };
+        if git_install_dirs(git).is_none() {
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let cargo_home = root.path().join("cargo home");
+        let bin = cargo_home.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("openidea-hook-tool"), "#!/bin/sh\nprintf found\n").unwrap();
+
+        let command = || {
+            let mut cmd = Command::new(git);
+            cmd.current_dir(root.path())
+                .env("CARGO_HOME", &cargo_home)
+                .env("PATH", "")
+                .args(["-c", "core.hooksPath=.git/hooks"]);
+            prepend_git_install_path(&mut cmd, git);
+            cmd
+        };
+        assert!(command().args(["init", "-q"]).status().unwrap().success());
+        let hook = root.path().join(".git/hooks/post-index-change");
+        std::fs::write(&hook, "#!/bin/sh\nopenidea-hook-tool > hook-result\n").unwrap();
+        std::fs::write(root.path().join("file.txt"), "before").unwrap();
+        assert!(command().args(["add", "file.txt"]).output().unwrap().status.success());
+        assert_eq!(std::fs::read(root.path().join("hook-result")).unwrap(), b"");
+
+        std::fs::write(root.path().join("file.txt"), "after").unwrap();
+        let mut cmd = command();
+        append_git_tool_paths(&mut cmd);
+        assert!(cmd.args(["add", "file.txt"]).output().unwrap().status.success());
+        assert_eq!(std::fs::read(root.path().join("hook-result")).unwrap(), b"found");
     }
 }
 

@@ -690,11 +690,11 @@ export function viewOptionsMenu(o: LogOptions): MenuItem[] {
     { kind: "header", label: "Show" },
     // IDEA offers Root Names only when the log shows several repositories.
     ...(useVcs.getState().roots.length > 1 ? [toggle("Root Names", o, "showRootNames")] : []),
-    toggle("Compact References View", o, "compactRefs"),
+    ...(!gitWorkbench ? [toggle("Compact References View", o, "compactRefs")] : []),
     toggle("Tag Names", o, "tagNames"),
     toggle("Long Edges", o, "longEdges"),
     toggle("Commit Timestamp", o, "commitTimestamp"),
-    toggle("References on the Left", o, "refsOnLeft"),
+    ...(!gitWorkbench ? [toggle("References on the Left", o, "refsOnLeft")] : []),
     toggle("Details", o, "showDetails"),
     toggle("Repository", o, "showRepository"),
     {

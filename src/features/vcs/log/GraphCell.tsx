@@ -23,6 +23,7 @@ function seg(fromX: number, fromY: number, toX: number, toY: number) {
 
 export function GraphCell({
   row,
+  height: rowHeight,
   rowIndex,
   head,
   activeColor,
@@ -37,6 +38,7 @@ export function GraphCell({
   interactive = true,
 }: {
   row: GraphRow;
+  height?: number;
   rowIndex?: number;
   head?: boolean;
   activeColor?: string | null;
@@ -50,7 +52,8 @@ export function GraphCell({
   onNode?: () => void;
   interactive?: boolean;
 }) {
-  const height = useRowHeight(ROW);
+  const defaultHeight = useRowHeight(ROW);
+  const height = rowHeight ?? defaultHeight;
   const cy = height / 2;
   const width = row.width * LANE;
   // A merged edge only draws the diagonal into the lane it joined; the lane from the join

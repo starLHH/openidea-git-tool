@@ -2,14 +2,15 @@ import type { Page } from "@playwright/test";
 import type { LogQuery } from "../src/bindings";
 import { expect, ipcCalls, stubDesktop, test } from "./fixtures";
 
-async function openGitLog(page: Page, toolWindow = true) {
+async function openGitLog(page: Page, toolWindow = true, linkedRefs = ["origin/dev", "topic", "release"]) {
   await page.evaluate(async () => {
     const startupModule = "/src/platform/startupReadiness.ts";
     const { featuresReady } = await import(/* @vite-ignore */ startupModule);
     await featuresReady();
   });
   await stubDesktop(page);
-  await page.evaluate(async (toolWindow) => {
+  const options = { toolWindow, linkedRefs };
+  await page.evaluate(async ({ toolWindow, linkedRefs }) => {
     const primary = "/dev/acme-api";
     const linked = "/dev/acme-web";
     const tip = "1".repeat(40);
@@ -34,7 +35,7 @@ async function openGitLog(page: Page, toolWindow = true) {
       behind: 0,
       operation: null,
     });
-    const refs = (repo: unknown) => (repo === linked ? ["origin/dev", "topic", "release"] : ["origin/other"]);
+    const refs = (repo: unknown) => (repo === linked ? linkedRefs : ["origin/other"]);
     h.vcs_branches = ({ repo }) =>
       refs(repo).map((name) => ({
         name,
@@ -95,7 +96,7 @@ async function openGitLog(page: Page, toolWindow = true) {
     const actionsModule = "/src/platform/actions.ts";
     const { executeAction } = await import(/* @vite-ignore */ actionsModule);
     if (toolWindow) await executeAction("vcs.showLog");
-  }, toolWindow);
+  }, options);
 }
 
 test("opens a commit's branch menu and acts in its linked repository", async ({ workbench: page }) => {
@@ -206,6 +207,59 @@ test("Git workbench follows repository and branch clicks in the Git tool window"
   await page.screenshot({ path: testInfo.outputPath("branch-click-dark.png"), animations: "disabled" });
   await primary.click();
   await expect(commit("Primary repository commit")).toBeVisible();
+});
+
+test("Git workbench stacks branch labels and reveals full names on demand", async ({ workbench: page }, testInfo) => {
+  test.skip(process.env.VITE_OPENIDEA_GIT_WORKBENCH !== "1", "Requires the Git workbench build");
+  const remote = "origin/release/zhongdian-production-oss-internal-20261221";
+  const refs = ["release", remote, "origin/support", "origin/hotfix", "origin/development"];
+  await page.setViewportSize({ width: 1060, height: 800 });
+  await openGitLog(page, true, refs);
+  const log = page.locator("#openidea-git-panel-log");
+  await log.getByRole("treeitem", { name: "acme-web", exact: true }).click();
+  const list = log.getByRole("listbox", { name: "Commits" });
+  const row = list.getByRole("option", { name: /Linked repository commit/ });
+  const subject = row.getByText("Linked repository commit", { exact: true });
+  const localLabel = row.getByText("release", { exact: true });
+  const remoteLabel = row.getByText(remote, { exact: true });
+  await expect(remoteLabel).toBeVisible();
+
+  for (const label of [localLabel, remoteLabel]) {
+    expect((await label.boundingBox())!.x).toBeLessThan((await subject.boundingBox())!.x);
+  }
+  expect(await localLabel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  expect(await remoteLabel.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeGreaterThan(0);
+  const localBox = (await localLabel.boundingBox())!;
+  const remoteBox = (await remoteLabel.boundingBox())!;
+  const rowBox = (await row.boundingBox())!;
+  expect(Math.abs(localBox.x - remoteBox.x)).toBeLessThan(1);
+  expect(remoteBox.y).toBeGreaterThan(localBox.y + localBox.height);
+  expect(remoteBox.y + remoteBox.height).toBeLessThanOrEqual(rowBox.y + rowBox.height);
+  expect((await row.getByLabel("Commit graph").boundingBox())!.height).toBe(rowBox.height);
+  await expect.poll(() => list.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await remoteLabel.hover();
+  await expect(page.getByRole("tooltip")).toHaveText(remote);
+  await subject.click();
+  const more = row.getByRole("button", { name: "Show all references" });
+  await expect(more).toHaveText("+3");
+  await expect(row.getByText("origin/hotfix", { exact: true })).toHaveCount(0);
+  await list.focus();
+  await list.press("Tab");
+  await expect(more).toBeFocused();
+  await more.press("Enter");
+  const popup = page.getByRole("dialog", { name: "Show all references" });
+  await expect(popup.getByRole("listitem")).toHaveText(refs);
+  await page.keyboard.press("Escape");
+  await expect(popup).toHaveCount(0);
+  await expect(more).toBeFocused();
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate(async (theme) => {
+      const themeModule = "/src/workbench/theme.ts";
+      const { setTheme } = await import(/* @vite-ignore */ themeModule);
+      await setTheme(theme);
+    }, theme);
+    await log.screenshot({ path: testInfo.outputPath(`branch-labels-${theme}.png`), animations: "disabled" });
+  }
 });
 
 test("Git workbench pushes the chosen repository directly and pushes again after committing", async ({

@@ -1,4 +1,5 @@
 import type { Commit } from "@/bindings";
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { Icon, Popup, TOOLTIP_DELAY, showContextMenu } from "@/ui";
 import clsx from "clsx";
 import {
@@ -167,14 +168,18 @@ function CommitRowView({
       if (!inHoverCardPath(subjectRef.current, tooltipBody.current, pointer.current)) setTooltip(false);
     }, HOVER_CARD_HIDE_DELAY);
   };
+  const refsOnLeft = gitWorkbench || opts.refsOnLeft;
   const refs = c.refs.length > 0 && (
     <RefLabels
+      key={commitKey(c)}
       refs={c.refs}
-      compact={opts.compactRefs}
+      compact={!gitWorkbench && opts.compactRefs}
       tagNames={opts.tagNames}
       remoteNames={remoteNames}
       current={currentBranch}
-      left={opts.refsOnLeft}
+      left={refsOnLeft}
+      stacked={gitWorkbench}
+      selected={selected}
     />
   );
   const repository = opts.showRepository && !!commitRepo(c) && useVcs.getState().roots.length > 1;
@@ -201,6 +206,7 @@ function CommitRowView({
       {graph && (
         <GraphCell
           row={graph}
+          height={height}
           rowIndex={rowIndex}
           head={head}
           activeColor={hoverColor}
@@ -217,7 +223,7 @@ function CommitRowView({
       )}
       {bookmarked && <Icon name="bookmark" size={12} />}
       <span className={styles.commitText}>
-        {opts.refsOnLeft && refs}
+        {refsOnLeft && refs}
         <span
           ref={subjectRef}
           // The hover card below shows the whole summary: no plain ellipsis tooltip over it.
@@ -239,7 +245,7 @@ function CommitRowView({
             <IssueText text={c.summary} />
           </span>
         </span>
-        {!opts.refsOnLeft && refs}
+        {!refsOnLeft && refs}
       </span>
       <Popup
         open={tooltip}
@@ -281,7 +287,7 @@ function CommitRowView({
           selected && styles.selected,
           opts.showColumnDividers && styles.showDividers,
         )}
-        style={{ top, height }}
+        style={{ top: gitWorkbench ? undefined : top, height }}
         onMouseDown={(e) => {
           if (e.shiftKey) e.preventDefault(); // no text selection on range clicks
           onPick(commitKey(c), e);

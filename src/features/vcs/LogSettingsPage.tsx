@@ -1,4 +1,5 @@
 /** Settings › Version Control › Log: how the Git Log shows references, dates and columns. */
+import { gitWorkbench } from "@/platform/gitWorkbench";
 import { useId, type ReactNode } from "react";
 import { Checkbox, T } from "@/ui";
 import { setLogOptions, useLogOptions, type ApplicationLogOptions } from "./logOptions";
@@ -14,6 +15,10 @@ const OPTIONS: { key: Flag; label: string }[] = [
   { key: "commitTimestamp", label: "Show commit time rather than author time" },
   { key: "refsOnLeft", label: "Show references on the left" },
 ];
+
+const VIEW_OPTIONS = gitWorkbench
+  ? OPTIONS.filter(({ key }) => key !== "compactRefs" && key !== "refsOnLeft")
+  : OPTIONS;
 
 const BRANCHES: { key: Flag; label: string }[] = [
   { key: "branchClickFilters", label: "Update branch filter on single click" },
@@ -47,7 +52,7 @@ export function LogSettingsPage() {
   );
   return (
     <div className={styles.page}>
-      <OptionGroup title="View Options">{OPTIONS.map(flag)}</OptionGroup>
+      <OptionGroup title="View Options">{VIEW_OPTIONS.map(flag)}</OptionGroup>
       <OptionGroup title="Branches pane">{BRANCHES.map(flag)}</OptionGroup>
       <OptionGroup title="Visible columns">{COLUMNS.map(flag)}</OptionGroup>
     </div>
